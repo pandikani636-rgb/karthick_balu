@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm install --no-save @rollup/rollup-linux-x64-gnu && node node_modules/vite/bin/vite.js build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

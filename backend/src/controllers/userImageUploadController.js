@@ -1,0 +1,225 @@
+import { UserImageUpload } from '../models/UserImageUpload.js';
+import { ContactEnquiry } from '../models/ContactEnquiry.js';
+import { processUploadedFile } from '../middleware/upload.js';
+import { notifyAdmins, createNotification } from '../services/notificationService.js';
+
+export const uploadUserImage = async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ success: false, message: 'Please upload an image file.' });
+    }
+
+    const {
+      name = '',
+      companyName = '',
+      customerName = '',
+      contactPerson = '',
+      customerEmail = '',
+      email = '',
+      customerPhone = '',
+      phone = '',
+      city = '',
+      location = '',
+      gstNumber = '',
+      partNotes = '',
+      notes = '',
+      width,
+      height,
+    } = req.body;
+
+    // Validate 20 Megapixels maximum limit
+    const imgWidth = Number(width) || 0;
+    const imgHeight = Number(height) || 0;
+    const totalPixels = imgWidth * imgHeight;
+    const megapixels = totalPixels > 0 ? Math.round((totalPixels / 1000000) * 10) / 10 : 0;
+
+    if (totalPixels > 20000000) {
+      return res.status(400).json({
+        success: false,
+        message: `Image resolution exceeds maximum allowed limit of 20 Megapixels. Uploaded: ${megapixels} MP (${imgWidth}x${imgHeight}px).`,
+      });
+    }
+
+    const fileUrl = await processUploadedFile(req.file, req);
+
+    const personName = name || contactPerson || customerName || (req.user ? req.user.name : 'Guest Customer');
+    const userEmail = email || customerEmail || (req.user ? req.user.email : '');
+    const userPhone = phone || customerPhone || (req.user ? req.user.phone : '');
+    const loc = location || city || 'Srivilliputtur / Tamil Nadu';
+    const noteText = notes || partNotes || '';
+
+    const record = await UserImageUpload.create({
+      user: req.user ? req.user._id : null,
+      companyName: companyName.trim(),
+      customerName: personName,
+      contactPerson: personName,
+      customerEmail: userEmail,
+      customerPhone: userPhone,
+      gstNumber: gstNumber.trim(),
+      city: loc,
+      imageUrl: fileUrl,
+      originalFileName: req.file.originalname,
+      fileSize: req.file.size,
+      dimensions: {
+        width: imgWidth,
+        height: imgHeight,
+        megapixels,
+      },
+      status: 'pending',
+      partNotes: noteText,
+    });
+
+    // Notify administrators safely
+    try {
+      await notifyAdmins({
+        title: 'New User Part Image Upload',
+        message: `${personName} uploaded a part specification photo (${megapixels > 0 ? megapixels + ' MP' : req.file.originalname}) from ${loc}.`,
+        type: 'system',
+        link: '/admin/user-uploads',
+      });
+    } catch (notifErr) {
+      console.warn('[Notification Error]:', notifErr.message);
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Part image uploaded and verified successfully.',
+      data: record,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getMyUserUploads = async (req, res, next) => {
+  try {
+    const uploads = await UserImageUpload.find({ user: req.user._id })
+      .sort({ createdAt: -1 })
+      .select('user imageUrl originalFileName status createdAt');
+
+    res.json({ success: true, data: uploads });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getAdminUserUploads = async (req, res, next) => {
+  try {
+    const { status, city, search, page = 1, limit = 50 } = req.query;
+    const query = {};
+
+    if (status && status !== 'all') {
+      query.status = status;
+    }
+
+    if (city && city !== 'all') {
+      query.city = { $regex: city, $options: 'i' };
+    }
+
+    if (search) {
+      query.$or = [
+        { customerName: { $regex: search, $options: 'i' } },
+        { customerEmail: { $regex: search, $options: 'i' } },
+        { customerPhone: { $regex: search, $options: 'i' } },
+        { city: { $regex: search, $options: 'i' } },
+        { partNotes: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    const pageNum = parseInt(page, 10) || 1;
+    const limitNum = parseInt(limit, 10) || 50;
+    const skip = (pageNum - 1) * limitNum;
+
+    const [uploads, total, enquiriesWithImages] = await Promise.all([
+      UserImageUpload.find(query).populate('user', 'name email phone avatar').sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+      UserImageUpload.countDocuments(query),
+      ContactEnquiry.find({ 'customerImages.0': { $exists: true } }).sort({ createdAt: -1 }).limit(30),
+    ]);
+
+    // Format any customerImages from ContactEnquiry into unified upload cards
+    const mappedEnquiryUploads = [];
+    enquiriesWithImages.forEach((eq) => {
+      (eq.customerImages || []).forEach((cImg, idx) => {
+        mappedEnquiryUploads.push({
+          _id: `${eq._id}_img_${idx}`,
+          customerName: eq.name,
+          contactPerson: eq.name,
+          customerEmail: eq.email,
+          customerPhone: eq.phone,
+          companyName: eq.companyName,
+          city: eq.deliveryLocation || 'Srivilliputtur',
+          imageUrl: cImg.url,
+          originalFileName: cImg.filename || `Quotation-Photo-${eq.quotationNumber || 'RFQ'}.jpg`,
+          partNotes: `Quotation #${eq.quotationNumber || 'N/A'}: ${eq.partNumber || eq.subject || 'Industrial component spec'}`,
+          status: eq.status === 'approved' ? 'reviewed' : 'pending',
+          createdAt: cImg.uploadedAt || eq.createdAt,
+          quotationId: eq._id,
+        });
+      });
+    });
+
+    // Merge direct UserImageUpload records with Enquiry customer images
+    const combinedUploads = [...uploads, ...mappedEnquiryUploads].sort(
+      (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+    );
+
+    res.json({
+      success: true,
+      data: combinedUploads,
+      pagination: {
+        total: total + mappedEnquiryUploads.length,
+        page: pageNum,
+        pages: Math.ceil((total + mappedEnquiryUploads.length) / limitNum),
+        limit: limitNum,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateUserUploadStatus = async (req, res, next) => {
+  try {
+    const { status, adminNotes, quotedAmount } = req.body;
+    const record = await UserImageUpload.findById(req.params.id);
+
+    if (!record) {
+      return res.status(404).json({ success: false, message: 'Upload record not found' });
+    }
+
+    if (status) record.status = status;
+    if (adminNotes !== undefined) record.adminNotes = adminNotes;
+    if (quotedAmount !== undefined) record.quotedAmount = Number(quotedAmount) || 0;
+
+    await record.save();
+
+    // If user is registered, notify them
+    if (record.user) {
+      await createNotification({
+        recipient: record.user,
+        title: `Part Specification Review: ${status.toUpperCase()}`,
+        message: `Your uploaded image specification has been reviewed. Status: ${status}${quotedAmount ? ` | Quoted Rate: ₹${quotedAmount}` : ''}.`,
+        type: 'system',
+        link: '/customer/profile',
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Upload status updated successfully',
+      data: record,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteUserUpload = async (req, res, next) => {
+  try {
+    const record = await UserImageUpload.findByIdAndDelete(req.params.id);
+    if (!record) return res.status(404).json({ success: false, message: 'Upload record not found' });
+    res.json({ success: true, message: 'Upload record deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
