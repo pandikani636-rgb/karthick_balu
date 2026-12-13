@@ -5,8 +5,8 @@ dist/
 *.log
 public/uploads/*
 !public/uploads/.gitkeep
-backend/data/
-data/
+
+
 
 build/
 .env.local
