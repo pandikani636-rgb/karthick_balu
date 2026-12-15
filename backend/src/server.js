@@ -37,7 +37,7 @@ const startServer = async () => {
     await connectDB();
     app.listen(PORT, () => {
       console.log(`===============================================`);
-      console.log(`BizZolution Backend API running on port ${PORT}`);
+      console.log(`Balumuni and Associates Backend API running on port ${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
       console.log(`API URL: http://localhost:${PORT}/api/v1`);
       console.log(`===============================================`);

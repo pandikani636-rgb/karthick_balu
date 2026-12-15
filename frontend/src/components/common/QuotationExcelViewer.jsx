@@ -152,6 +152,7 @@ export const QuotationExcelViewer = ({
         it.rate,
         it.amount,
       ]),
+      
       ['', '', '', '', '', '', '', 'Sub Total (₹)', subtotal],
       ['', '', '', '', '', '', '', 'Freight / Delivery (₹)', deliveryCharge],
       ['', '', '', '', '', '', '', `GST @ ${taxRate}% (₹)`, taxAmount],
