@@ -7,7 +7,10 @@ import {
   ensureAdminAccount,
   isAuthorizedAdminEmail,
 } from '../config/ensureAdmin.js';
-import { sendWelcomeEmail } from '../services/emailService.js';
+import {
+  sendNewUserRegistrationNotificationEmail,
+  sendWelcomeEmail,
+} from '../services/emailService.js';
 
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || 'bizzolution_jwt_super_secret_key_2026', {
@@ -59,6 +62,24 @@ export const register = async (req, res, next) => {
     }).catch((err) => {
       console.error('[Welcome Email Background Error]', err.message);
     });
+
+    try {
+      const result = await sendNewUserRegistrationNotificationEmail({
+        user: {
+          id: user._id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          role: user.role,
+          createdAt: user.createdAt,
+        },
+      });
+      if (!result.success) {
+        console.error('[Admin Registration Email Error]', result.error);
+      }
+    } catch (err) {
+      console.error('[Admin Registration Email Error]', err.message);
+    }
 
     res.status(201).json({
       success: true,

@@ -1,7 +1,10 @@
 import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { User } from '../models/User.js';
 import { notifyAdmins, createNotification } from '../services/notificationService.js';
-import { sendEmail } from '../services/emailService.js';
+import {
+  sendEmail,
+  sendQuotationRequestNotificationEmail,
+} from '../services/emailService.js';
 import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
 
 export const submitEnquiry = async (req, res, next) => {
@@ -137,6 +140,17 @@ export const submitEnquiry = async (req, res, next) => {
       type: 'enquiry',
       link: `/admin/enquiries`,
     });
+
+    if (isRfq) {
+      try {
+        const emailResult = await sendQuotationRequestNotificationEmail({ quotation: enquiry });
+        if (!emailResult.success) {
+          console.error('[Admin Quotation Email Error]', emailResult.error);
+        }
+      } catch (error) {
+        console.error('[Admin Quotation Email Error]', error.message);
+      }
+    }
 
     // If customer is known, send confirmation notification
     if (customerId) {

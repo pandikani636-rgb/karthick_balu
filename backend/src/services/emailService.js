@@ -2,11 +2,23 @@ import nodemailer from 'nodemailer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { ADMIN_EMAIL } from '../config/ensureAdmin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let transporter = null;
+
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+
+const getAdminNotificationEmail = () => process.env.ADMIN_NOTIFICATION_EMAIL || ADMIN_EMAIL;
 
 const initTransporter = () => {
   const user = process.env.SMTP_USER || 'balumuniandassociates@gmail.com';
@@ -256,6 +268,142 @@ export const sendWelcomeEmail = async ({ userEmail, userName }) => {
     html,
     text: `Hello ${userName},\n\nWelcome to ${siteName}! Your account has been registered successfully.\nYou can browse our verified industrial catalog at ${catalogUrl}.\n\nContact Desk: balumuniandassociates@gmail.com | +91-74184 23238`,
     attachments: logoAttachments,
+  });
+};
+
+export const sendNewUserRegistrationNotificationEmail = async ({ user }) => {
+  const siteName = process.env.SITE_NAME || 'Balumuni and Associates';
+  const fields = [
+    ['Name', user.name],
+    ['Email', user.email],
+    ['Phone', user.phone || 'Not provided'],
+    ['Account ID', user.id],
+    ['Role', user.role],
+    ['Registered At', user.createdAt?.toISOString?.() || new Date().toISOString()],
+  ];
+  const rows = fields
+    .map(([label, value]) => `<tr><th align="left">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`)
+    .join('');
+  const text = [
+    `A new user registered on ${siteName}.`,
+    ...fields.map(([label, value]) => `${label}: ${value}`),
+    '',
+    'The user password is intentionally excluded from this notification.',
+  ].join('\n');
+
+  return sendEmail({
+    to: getAdminNotificationEmail(),
+    subject: `[New User Registration] ${siteName}`,
+    text,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 680px; margin: 0 auto; color: #0f172a;">
+        <h2>New user registration</h2>
+        <p>A new customer account has been created on ${escapeHtml(siteName)}.</p>
+        <table cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%;">
+          ${rows}
+        </table>
+        <p style="color: #64748b;">Password credentials are not included in registration notifications.</p>
+      </div>
+    `,
+  });
+};
+
+export const sendQuotationRequestNotificationEmail = async ({ quotation }) => {
+  const siteName = process.env.SITE_NAME || 'Balumuni and Associates';
+  const fields = [
+    ['Request number', quotation.quotationNumber],
+    ['Status', quotation.status],
+    ['Submitted at', quotation.createdAt?.toISOString?.() || new Date().toISOString()],
+    ['Customer name', quotation.name],
+    ['Customer email', quotation.email],
+    ['Customer phone', quotation.phone],
+    ['Company', quotation.companyName],
+    ['GSTIN', quotation.gstin],
+    ['Delivery location', quotation.deliveryLocation],
+    ['Enquiry type', quotation.enquiryType],
+    ['Subject', quotation.subject],
+    ['Request details', quotation.message],
+    ['Brand', quotation.brand],
+    ['Part number(s)', quotation.partNumber],
+    ['Total quantity', quotation.quantity],
+    ['Customer target price', quotation.targetPrice],
+    ['Customer-submitted estimate', quotation.approvedPrice],
+    ['Subtotal', quotation.subtotal],
+    ['Delivery charge', quotation.deliveryCharge],
+    ['Tax rate (%)', quotation.taxRate],
+    ['Tax amount', quotation.taxAmount],
+    ['Total amount', quotation.totalAmount],
+    ['Payment terms', quotation.paymentTerms],
+    ['Delivery terms', quotation.deliveryTerms],
+    ['Customer account ID', quotation.customer?._id || quotation.customer || 'Guest'],
+  ];
+  const rows = fields
+    .map(([label, value]) => `<tr><th align="left">${escapeHtml(label)}</th><td>${escapeHtml(value ?? 'Not provided')}</td></tr>`)
+    .join('');
+  const items = Array.from(quotation.items || []);
+  const itemRows = items
+    .map((item) => `
+      <tr>
+        <td>${escapeHtml(item.category)}</td>
+        <td>${escapeHtml(item.partNumber)}</td>
+        <td>${escapeHtml(item.name)}</td>
+        <td>${escapeHtml(item.description)}</td>
+        <td>${escapeHtml(item.hsn)}</td>
+        <td>${escapeHtml(item.quantity)}</td>
+        <td>${escapeHtml(item.mrp)}</td>
+        <td>${escapeHtml(item.discountPercentage)}</td>
+        <td>${escapeHtml(item.rate)}</td>
+        <td>${escapeHtml(item.amount)}</td>
+      </tr>
+    `)
+    .join('');
+  const imageList = Array.from(quotation.customerImages || [])
+    .map((image) => `${image.filename || 'Customer image'}: ${image.url || 'No URL'}${image.uploadedAt ? ` (uploaded ${image.uploadedAt})` : ''}`)
+    .join('\n');
+  const itemText = items.length
+    ? items.map((item, index) =>
+      `${index + 1}. ${item.partNumber || item.name || 'Item'} | ${item.description || ''} | Qty ${item.quantity} | MRP ${item.mrp} | Discount ${item.discountPercentage}% | Rate ${item.rate} | Amount ${item.amount} | HSN ${item.hsn}`
+    ).join('\n')
+    : 'No line items provided';
+  const text = [
+    `A quotation request was submitted on ${siteName}.`,
+    ...fields.map(([label, value]) => `${label}: ${value ?? 'Not provided'}`),
+    '',
+    'Line items:',
+    itemText,
+    '',
+    'Customer images:',
+    imageList || 'None',
+  ].join('\n');
+  const quotationLabel = quotation.quotationNumber || quotation._id;
+
+  return sendEmail({
+    to: getAdminNotificationEmail(),
+    subject: `[New Quotation Request] ${quotationLabel}`,
+    text,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 1000px; margin: 0 auto; color: #0f172a;">
+        <h2>New quotation request: ${escapeHtml(quotationLabel)}</h2>
+        <p>This request is awaiting Admin review and approval.</p>
+        <h3>Customer and request details</h3>
+        <table cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%;">
+          ${rows}
+        </table>
+        <h3>Line items</h3>
+        <div style="overflow-x: auto;">
+          <table cellpadding="8" cellspacing="0" border="1" style="border-collapse: collapse; width: 100%; font-size: 12px;">
+            <thead>
+              <tr><th>Category</th><th>Part number</th><th>Name</th><th>Description</th><th>HSN</th><th>Qty</th><th>MRP</th><th>Discount %</th><th>Rate</th><th>Amount</th></tr>
+            </thead>
+            <tbody>${itemRows || '<tr><td colspan="10">No line items provided</td></tr>'}</tbody>
+          </table>
+        </div>
+        <h3>Customer images</h3>
+        <ul>
+          ${Array.from(quotation.customerImages || []).map((image) => `<li>${escapeHtml(image.filename || 'Customer image')}: ${escapeHtml(image.url || 'No URL')}${image.uploadedAt ? ` (uploaded ${escapeHtml(image.uploadedAt)})` : ''}</li>`).join('') || '<li>None</li>'}
+        </ul>
+      </div>
+    `,
   });
 };
 
