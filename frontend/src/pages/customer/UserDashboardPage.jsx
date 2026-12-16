@@ -63,7 +63,7 @@ export const UserDashboardPage = () => {
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [invoiceLoading, setInvoiceLoading] = useState(false);
 
-  // Official Balumuni Quotation Modal State for Customer (Approved & Review)
+  // Official Balumuni Quotation Modal State for approved customer quotations
   const [viewingQuotation, setViewingQuotation] = useState(null);
   const [viewQuotationMode, setViewQuotationMode] = useState('quotation');
   const [isQuotationModalOpen, setIsQuotationModalOpen] = useState(false);
@@ -250,6 +250,7 @@ export const UserDashboardPage = () => {
   }
 
   const isNewUserRate = Boolean(user?.isNewUser || user?.pricingTier === 'new_user');
+  const approvedQuotations = quotations.filter((q) => q.status === 'approved');
 
   return (
     <div className="space-y-8 animate-fadeIn">
@@ -662,7 +663,7 @@ export const UserDashboardPage = () => {
         )}
       </div>
 
-      {/* 4.5 Official Quotations & Approved Estimates Section */}
+      {/* 4.5 Admin-approved quotations */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden space-y-6 p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 pb-4">
           <div>
@@ -671,10 +672,10 @@ export const UserDashboardPage = () => {
               <span>Official B2B Quotations &amp; RFQs</span>
             </div>
             <h2 className="text-xl font-bold text-navy flex items-center gap-2">
-              <span>My Quotations &amp; Approved Estimates ({quotations.length})</span>
+              <span>My Approved Quotations ({approvedQuotations.length})</span>
             </h2>
             <p className="text-xs text-secondaryText mt-0.5">
-              Review real-time approval status, download high-resolution PDF quotes, and track GST invoices.
+              View and download quotations after Admin approval, and track GST invoices.
             </p>
           </div>
           <Link to="/price-list">
@@ -685,13 +686,13 @@ export const UserDashboardPage = () => {
         </div>
 
         {/* Approved Quotations Banner / Highlights */}
-        {quotations.filter((q) => q.status === 'approved' || q.status === 'resolved').length > 0 && (
+        {approvedQuotations.length > 0 && (
           <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-300 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-ping" />
                 <span className="font-extrabold text-xs text-emerald-950 uppercase tracking-wider">
-                  ✓ Admin Approved Quotations ({quotations.filter((q) => q.status === 'approved' || q.status === 'resolved').length})
+                  ✓ Admin Approved Quotations ({approvedQuotations.length})
                 </span>
               </div>
               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-200/70 px-2 py-0.5 rounded-full">
@@ -700,9 +701,7 @@ export const UserDashboardPage = () => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {quotations
-                .filter((q) => q.status === 'approved' || q.status === 'resolved')
-                .map((q) => (
+              {approvedQuotations.map((q) => (
                   <div
                     key={q._id}
                     className="p-4 rounded-xl bg-white border border-emerald-200 shadow-2xs flex flex-col justify-between space-y-3 hover:border-emerald-400 transition-colors"
@@ -774,14 +773,14 @@ export const UserDashboardPage = () => {
         )}
 
         {/* Full Quotations Table */}
-        {quotations.length === 0 ? (
+        {approvedQuotations.length === 0 ? (
           <div className="py-12 text-center space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center">
               <FileSpreadsheet className="w-6 h-6" />
             </div>
-            <p className="text-sm font-bold text-navy">No quotation requests found</p>
+            <p className="text-sm font-bold text-navy">No approved quotations yet</p>
             <p className="text-xs text-secondaryText max-w-sm mx-auto">
-              Select products from our catalog or upload an image to receive instant pricing and verified PDF quotes.
+              Submit a quotation request from our catalog. It will appear here after Admin approval.
             </p>
           </div>
         ) : (
@@ -800,10 +799,7 @@ export const UserDashboardPage = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {quotations.map((q) => {
-                  const isApproved = q.status === 'approved' || q.status === 'resolved';
-                  const isRejected = q.status === 'rejected';
-                  return (
+                {approvedQuotations.map((q) => (
                     <tr key={q._id} className="hover:bg-slate-50/70 transition-smooth">
                       <td className="py-3 px-4 font-mono font-bold text-primary whitespace-nowrap">
                         Enq No.: {formatEnqNo(q)}
@@ -820,28 +816,14 @@ export const UserDashboardPage = () => {
                         {q.quantity || 1}
                       </td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-navy whitespace-nowrap">
-                        {isApproved && q.approvedPrice > 0 ? (
-                          <span className="text-emerald-700 font-extrabold">{formatCurrency(q.approvedPrice)}</span>
-                        ) : q.targetPrice > 0 ? (
-                          formatCurrency(q.targetPrice)
-                        ) : (
-                          'Wholesale'
-                        )}
+                        {formatCurrency(q.approvedPrice || q.targetPrice || q.totalAmount || 0)}
                       </td>
                       <td className="py-3 px-4 text-secondaryText whitespace-nowrap">
                         {formatDate(q.createdAt)}
                       </td>
                       <td className="py-3 px-4 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
-                            isApproved
-                              ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
-                              : isRejected
-                              ? 'bg-rose-100 text-rose-800 border-rose-300'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                          }`}
-                        >
-                          {isApproved ? '✓ Approved' : isRejected ? 'Rejected' : q.status || 'Under Review'}
+                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border bg-emerald-100 text-emerald-900 border-emerald-300">
+                          Approved
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -875,8 +857,7 @@ export const UserDashboardPage = () => {
                         </div>
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>

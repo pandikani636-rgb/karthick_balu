@@ -38,7 +38,6 @@ import { Button } from './Button';
 import { Spinner } from './Spinner';
 import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
 import { contentService } from '../../services/contentService';
-import { BalumuniInvoice } from './BalumuniInvoice';
 import pixBeltsData from '../../data/pixBeltsCatalogData.json';
 
 // Authentic technical profile image map for every section in the PDF
@@ -704,8 +703,6 @@ export const InteractivePdfSectionViewer = ({
   const [customerImageFiles, setCustomerImageFiles] = useState([]);
   const [customerImagePreviews, setCustomerImagePreviews] = useState([]);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
-  const [generatedQuotation, setGeneratedQuotation] = useState(null);
-  const [isQuotationViewModalOpen, setIsQuotationViewModalOpen] = useState(false);
 
   // Determine active category details from selectedCategory prop
   const activeCategoryObj = useMemo(() => {
@@ -1435,9 +1432,7 @@ export const InteractivePdfSectionViewer = ({
       if (res.success) {
         setIsOrderModalOpen(false);
         setCartItems([]);
-        setGeneratedQuotation(res.data);
-        setIsQuotationViewModalOpen(true);
-        showToast(`Quotation #${res.data?.quotationNumber || 'Generated'} created successfully!`);
+        showToast('Quotation request submitted for Admin approval. You can view it on your profile after approval.');
       }
     } catch (err) {
       showErrorAlert('Quotation Failed', err.message || 'Unable to generate quotation request');
@@ -2738,18 +2733,6 @@ export const InteractivePdfSectionViewer = ({
         </div>
       )}
 
-      {/* Generated Quotation View Modal with Print & PDF Download (Requirement 5 & 6) */}
-      {isQuotationViewModalOpen && generatedQuotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
-          <div className="relative w-full max-w-4xl my-auto">
-            <BalumuniInvoice
-              data={generatedQuotation}
-              mode="quotation"
-              onClose={() => setIsQuotationViewModalOpen(false)}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 };

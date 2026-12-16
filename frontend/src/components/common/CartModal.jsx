@@ -19,7 +19,6 @@ import { useAuth } from '../../context/AuthContext';
 import { formatCurrency } from '../../utils/formatters';
 import { showToast, showErrorAlert } from '../../utils/alerts';
 import { contentService } from '../../services/contentService';
-import { BalumuniInvoice } from './BalumuniInvoice';
 import { Spinner } from './Spinner';
 
 export const CartModal = () => {
@@ -40,8 +39,6 @@ export const CartModal = () => {
   // Quotation Submission States
   const [isQuotationFormOpen, setIsQuotationFormOpen] = useState(false);
   const [orderSubmitting, setOrderSubmitting] = useState(false);
-  const [generatedQuotation, setGeneratedQuotation] = useState(null);
-  const [isInvoiceViewOpen, setIsInvoiceViewOpen] = useState(false);
 
   const [orderForm, setOrderForm] = useState({
     name: user?.name || '',
@@ -99,9 +96,7 @@ export const CartModal = () => {
       const res = await contentService.submitEnquiry(payload);
       if (res.success) {
         setIsQuotationFormOpen(false);
-        setGeneratedQuotation(res.data);
-        setIsInvoiceViewOpen(true);
-        showToast(`Quotation #${res.data?.quotationNumber || 'Generated'} created successfully!`);
+        showToast('Quotation request submitted for Admin approval. You can view it on your profile after approval.');
       }
     } catch (err) {
       showErrorAlert('Quotation Failed', err.response?.data?.message || err.message);
@@ -281,7 +276,7 @@ export const CartModal = () => {
                 className="w-full py-3 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                <span>Generate Official Quotation</span>
+                <span>Request Official Quotation</span>
               </button>
 
               <button
@@ -303,9 +298,9 @@ export const CartModal = () => {
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 space-y-4 border border-slate-200 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base sm:text-lg font-black text-navy">Generate Official Quotation</h3>
+                <h3 className="text-base sm:text-lg font-black text-navy">Request Official Quotation</h3>
                 <p className="text-xs text-secondaryText">
-                  Official GST B2B Quotation with 100% Genuine OEM Certification
+                  Your request will be sent to Admin for approval before the official quotation is available.
                 </p>
               </div>
               <button
@@ -401,7 +396,7 @@ export const CartModal = () => {
                   className="px-5 py-2 rounded-xl bg-primary hover:bg-blue-700 text-white font-black shadow flex items-center gap-2 disabled:opacity-50"
                 >
                   {orderSubmitting ? <Spinner size="xs" /> : <Printer className="w-4 h-4" />}
-                  <span>{orderSubmitting ? 'Generating...' : 'View Official Quotation'}</span>
+                  <span>{orderSubmitting ? 'Submitting...' : 'Submit for Approval'}</span>
                 </button>
               </div>
             </form>
@@ -409,28 +404,6 @@ export const CartModal = () => {
         </div>
       )}
 
-      {/* Modal: Official Balumuni Invoice / Quotation View */}
-      {isInvoiceViewOpen && generatedQuotation && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 sm:p-8 space-y-4 max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-lg font-black text-navy">Official B2B Quotation Generated</h3>
-                <p className="text-xs text-secondaryText">Quotation #{generatedQuotation.quotationNumber}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsInvoiceViewOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-navy cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <BalumuniInvoice quotation={generatedQuotation} />
-          </div>
-        </div>
-      )}
     </div>
   );
 };

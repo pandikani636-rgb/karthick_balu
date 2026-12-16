@@ -32,7 +32,6 @@ import { Spinner } from './Spinner';
 import { Button } from './Button';
 import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
 import { contentService } from '../../services/contentService';
-import { BalumuniInvoice } from './BalumuniInvoice';
 import { InteractivePdfDocumentViewer } from './InteractivePdfDocumentViewer';
 import { getProductImageUrl } from '../../utils/productImages';
 import {
@@ -209,8 +208,6 @@ export const PdfCatalogViewer = ({
     notes: '',
   });
   const [orderSubmitting, setOrderSubmitting] = useState(false);
-  const [generatedQuotation, setGeneratedQuotation] = useState(null);
-  const [isQuotationViewModalOpen, setIsQuotationViewModalOpen] = useState(false);
 
   // Sync props when parent updates externally
   useEffect(() => {
@@ -758,9 +755,7 @@ export const PdfCatalogViewer = ({
       const res = await contentService.submitEnquiry(payload);
       if (res.success) {
         setIsOrderModalOpen(false);
-        setGeneratedQuotation(res.data);
-        setIsQuotationViewModalOpen(true);
-        showToast(`Quotation #${res.data?.quotationNumber || 'Generated'} created successfully!`);
+        showToast('Quotation request submitted for Admin approval. You can view it on your profile after approval.');
       }
     } catch (err) {
       showErrorAlert('Quotation Submission Failed', err.response?.data?.message || err.message);
@@ -2153,43 +2148,6 @@ export const PdfCatalogViewer = ({
         </div>
       )}
 
-      {/* ========================================================
-          MODAL: Official Balumuni Quotation Invoice Viewer
-          ======================================================== */}
-      {isQuotationViewModalOpen && generatedQuotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-4xl w-full p-4 sm:p-6 space-y-4 border border-slate-200 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                <h3 className="text-base sm:text-lg font-black text-navy">
-                  Official B2B Quotation #{generatedQuotation.quotationNumber || 'BALU-Q-1001'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsQuotationViewModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-navy cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Balumuni Invoice Component */}
-            <BalumuniInvoice enquiry={generatedQuotation} />
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsQuotationViewModalOpen(false)}
-                className="px-5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

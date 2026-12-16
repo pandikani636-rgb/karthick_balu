@@ -87,7 +87,65 @@ describe('Backend API Endpoints', () => {
 
     assert.strictEqual(res.status, 201);
     assert.strictEqual(res.body.success, true);
-    assert.strictEqual(res.body.data.enquiryType, 'rfq');
+    assert.strictEqual(res.body.data.status, 'new');
+    assert.strictEqual(res.body.data.enquiryType, undefined);
+    assert.strictEqual(res.body.data.items, undefined);
+    assert.strictEqual(res.body.data.totalAmount, undefined);
+  });
+
+  it('does not expose a customer quotation until an admin approves the request', async () => {
+    const customerEmail = `quotation_customer_${Date.now()}@example.com`;
+    const registration = await request(server)
+      .post('/api/v1/auth/register')
+      .send({ name: 'Quotation Customer', email: customerEmail, password: 'Password123!' });
+
+    assert.strictEqual(registration.status, 201);
+    const token = registration.body.token;
+    const submission = await request(server)
+      .post('/api/v1/enquiries')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Quotation Customer',
+        email: customerEmail,
+        subject: 'Quotation approval test',
+        message: 'Please quote one component.',
+        enquiryType: 'rfq',
+        partNumber: 'TEST-PART',
+        quantity: 1,
+        targetPrice: 500,
+        items: [{ partNumber: 'TEST-PART', quantity: 1, rate: 500, amount: 500 }],
+      });
+
+    assert.strictEqual(submission.status, 201);
+    assert.strictEqual(submission.body.data.status, 'new');
+    assert.strictEqual(submission.body.data.items, undefined);
+    assert.strictEqual(submission.body.data.totalAmount, undefined);
+
+    const profileQuotes = await request(server)
+      .get('/api/v1/enquiries/my-quotations')
+      .set('Authorization', `Bearer ${token}`);
+
+    assert.strictEqual(profileQuotes.status, 200);
+    assert.deepStrictEqual(profileQuotes.body.data, []);
+
+    const adminLogin = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
+    assert.strictEqual(adminLogin.status, 200);
+
+    const approval = await request(server)
+      .patch(`/api/v1/enquiries/${submission.body.data.id}/approve`)
+      .set('Authorization', `Bearer ${adminLogin.body.token}`)
+      .send({ approvedPrice: 450 });
+    assert.strictEqual(approval.status, 200);
+
+    const approvedQuotes = await request(server)
+      .get('/api/v1/enquiries/my-quotations')
+      .set('Authorization', `Bearer ${token}`);
+    assert.strictEqual(approvedQuotes.status, 200);
+    assert.strictEqual(approvedQuotes.body.data.length, 1);
+    assert.strictEqual(approvedQuotes.body.data[0].status, 'approved');
+    assert.strictEqual(approvedQuotes.body.data[0].approvedPrice, 450);
   });
 
   it('POST /api/v1/auth/login with invalid password should fail', async () => {

@@ -2,7 +2,7 @@ import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { User } from '../models/User.js';
 import { notifyAdmins, createNotification } from '../services/notificationService.js';
 import { sendEmail } from '../services/emailService.js';
-import { ENQUIRY_STATUS } from '../config/constants.js';
+import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
 
 export const submitEnquiry = async (req, res, next) => {
   try {
@@ -156,7 +156,10 @@ export const submitEnquiry = async (req, res, next) => {
       message: isRfq
         ? `Quotation request #${quotationNumber} submitted successfully. Our team will review and approve pricing within 1 hour.`
         : 'Thank you! Your enquiry has been received. Our team will get back to you shortly.',
-      data: enquiry,
+      data: {
+        id: enquiry._id,
+        status: enquiry.status,
+      },
     });
   } catch (error) {
     next(error);
@@ -355,7 +358,11 @@ export const getMyCustomerQuotations = async (req, res, next) => {
     }
 
     const quotations = await ContactEnquiry.find({
-      $or: orConditions,
+      $and: [
+        { $or: orConditions },
+        { enquiryType: { $in: ['rfq', 'bulk_order'] } },
+        { status: ENQUIRY_STATUS.APPROVED },
+      ],
     }).sort({ createdAt: -1 });
 
     res.json({
@@ -370,6 +377,10 @@ export const getMyCustomerQuotations = async (req, res, next) => {
 export const updateEnquiryStatus = async (req, res, next) => {
   try {
     const { status, internalNotes, replyMessage } = req.body;
+    if (status === ENQUIRY_STATUS.APPROVED && req.user.role !== ROLES.ADMIN) {
+      return res.status(403).json({ success: false, message: 'Only an administrator can approve quotations' });
+    }
+
     const enquiry = await ContactEnquiry.findById(req.params.id);
 
     if (!enquiry) {
