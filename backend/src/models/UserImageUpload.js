@@ -13,6 +13,27 @@ const userImageUploadSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    businessKey: {
+      type: String,
+      enum: ['santhi-gears', 'vignesh-gears', 'other'],
+      default: 'other',
+      index: true,
+    },
+    brand: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    quantity: {
+      type: Number,
+      min: 1,
+      default: 1,
+    },
+    partNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     customerName: {
       type: String,
       required: true,

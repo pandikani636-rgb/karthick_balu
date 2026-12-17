@@ -5,6 +5,7 @@ import { Spinner } from '../../components/common/Spinner';
 import { contentService } from '../../services/contentService';
 import { getAssetUrl } from '../../services/api';
 import { GEAR_BUSINESSES } from '../../data/gearBusinesses';
+import { ImageUploadSection } from '../../components/common/ImageUploadSection';
 
 export const GearBusinessPage = ({ businessKey }) => {
   const business = GEAR_BUSINESSES[businessKey];
@@ -121,6 +122,10 @@ export const GearBusinessPage = ({ businessKey }) => {
             </ul>
           </div>
         )}
+      </section>
+
+      <section className="mx-auto max-w-7xl px-5 pb-14 sm:px-8 lg:px-12">
+        <ImageUploadSection key={businessKey} businessKey={businessKey} />
       </section>
 
       <section id="business-products" className="bg-white py-14">

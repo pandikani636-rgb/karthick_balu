@@ -3,6 +3,17 @@ import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { processUploadedFile } from '../middleware/upload.js';
 import { notifyAdmins, createNotification } from '../services/notificationService.js';
 
+const getBusinessKeyFromBrand = (brand) => {
+  const normalizedBrand = String(brand || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (normalizedBrand === 'santhigears' || normalizedBrand === 'shanthigears') {
+    return 'santhi-gears';
+  }
+  if (normalizedBrand === 'vigneshgears' || normalizedBrand === 'vignesshgears') {
+    return 'vignesh-gears';
+  }
+  return 'other';
+};
+
 export const uploadUserImage = async (req, res, next) => {
   try {
     if (!req.file) {
@@ -21,6 +32,10 @@ export const uploadUserImage = async (req, res, next) => {
       city = '',
       location = '',
       gstNumber = '',
+      businessKey = '',
+      brand = '',
+      quantity = 1,
+      partNumber = '',
       partNotes = '',
       notes = '',
       width,
@@ -40,6 +55,20 @@ export const uploadUserImage = async (req, res, next) => {
       });
     }
 
+    const brandBusinessKey = getBusinessKeyFromBrand(brand);
+    const uploadBusinessKey = businessKey || brandBusinessKey;
+    if (!['santhi-gears', 'vignesh-gears', 'other'].includes(uploadBusinessKey)) {
+      return res.status(400).json({ success: false, message: 'Please select a valid gear type.' });
+    }
+    if (uploadBusinessKey !== brandBusinessKey) {
+      return res.status(400).json({ success: false, message: 'Gear type must match the selected brand.' });
+    }
+
+    const uploadQuantity = Number(quantity);
+    if (!Number.isInteger(uploadQuantity) || uploadQuantity < 1) {
+      return res.status(400).json({ success: false, message: 'Quantity must be a whole number greater than zero.' });
+    }
+
     const fileUrl = await processUploadedFile(req.file, req);
 
     const personName = name || contactPerson || customerName || (req.user ? req.user.name : 'Guest Customer');
@@ -51,6 +80,10 @@ export const uploadUserImage = async (req, res, next) => {
     const record = await UserImageUpload.create({
       user: req.user ? req.user._id : null,
       companyName: companyName.trim(),
+      businessKey: uploadBusinessKey,
+      brand: brand.trim(),
+      quantity: uploadQuantity,
+      partNumber: partNumber.trim(),
       customerName: personName,
       contactPerson: personName,
       customerEmail: userEmail,
@@ -105,11 +138,24 @@ export const getMyUserUploads = async (req, res, next) => {
 
 export const getAdminUserUploads = async (req, res, next) => {
   try {
-    const { status, city, search, page = 1, limit = 50 } = req.query;
+    const { status, city, search, businessKey, page = 1, limit = 50 } = req.query;
     const query = {};
+    const andConditions = [];
 
     if (status && status !== 'all') {
       query.status = status;
+    }
+
+    if (businessKey && !['santhi-gears', 'vignesh-gears', 'other'].includes(businessKey)) {
+      return res.status(400).json({ success: false, message: 'Please select a valid gear type filter.' });
+    }
+
+    if (businessKey === 'other') {
+      andConditions.push({
+        $or: [{ businessKey: 'other' }, { businessKey: { $exists: false } }],
+      });
+    } else if (businessKey) {
+      query.businessKey = businessKey;
     }
 
     if (city && city !== 'all') {
@@ -117,13 +163,17 @@ export const getAdminUserUploads = async (req, res, next) => {
     }
 
     if (search) {
-      query.$or = [
+      andConditions.push({ $or: [
         { customerName: { $regex: search, $options: 'i' } },
         { customerEmail: { $regex: search, $options: 'i' } },
         { customerPhone: { $regex: search, $options: 'i' } },
         { city: { $regex: search, $options: 'i' } },
         { partNotes: { $regex: search, $options: 'i' } },
-      ];
+      ] });
+    }
+
+    if (andConditions.length) {
+      query.$and = andConditions;
     }
 
     const pageNum = parseInt(page, 10) || 1;
@@ -152,6 +202,10 @@ export const getAdminUserUploads = async (req, res, next) => {
           originalFileName: cImg.filename || `Quotation-Photo-${eq.quotationNumber || 'RFQ'}.jpg`,
           partNotes: `Quotation #${eq.quotationNumber || 'N/A'}: ${eq.partNumber || eq.subject || 'Industrial component spec'}`,
           status: eq.status === 'approved' ? 'reviewed' : 'pending',
+          businessKey: getBusinessKeyFromBrand(eq.brand),
+          brand: eq.brand || '',
+          quantity: eq.quantity || 1,
+          partNumber: eq.partNumber || '',
           createdAt: cImg.uploadedAt || eq.createdAt,
           quotationId: eq._id,
         });
@@ -159,7 +213,10 @@ export const getAdminUserUploads = async (req, res, next) => {
     });
 
     // Merge direct UserImageUpload records with Enquiry customer images
-    const combinedUploads = [...uploads, ...mappedEnquiryUploads].sort(
+    const filteredEnquiryUploads = businessKey
+      ? mappedEnquiryUploads.filter((upload) => upload.businessKey === businessKey)
+      : mappedEnquiryUploads;
+    const combinedUploads = [...uploads, ...filteredEnquiryUploads].sort(
       (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
     );
 
@@ -167,9 +224,9 @@ export const getAdminUserUploads = async (req, res, next) => {
       success: true,
       data: combinedUploads,
       pagination: {
-        total: total + mappedEnquiryUploads.length,
+        total: total + filteredEnquiryUploads.length,
         page: pageNum,
-        pages: Math.ceil((total + mappedEnquiryUploads.length) / limitNum),
+        pages: Math.ceil((total + filteredEnquiryUploads.length) / limitNum),
         limit: limitNum,
       },
     });

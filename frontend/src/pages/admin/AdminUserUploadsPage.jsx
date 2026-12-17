@@ -23,6 +23,12 @@ import { Pagination } from '../../components/common/Pagination';
 import { formatCurrency, formatDateTime, formatDate } from '../../utils/formatters';
 import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 
+const getGearTypeLabel = (businessKey) => {
+  if (businessKey === 'santhi-gears') return 'Santhi Gears';
+  if (businessKey === 'vignesh-gears') return 'Vignesh Gears';
+  return 'Other / Unassigned';
+};
+
 export const AdminUserUploadsPage = () => {
   const [uploads, setUploads] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
@@ -32,6 +38,7 @@ export const AdminUserUploadsPage = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
+  const [businessKeyFilter, setBusinessKeyFilter] = useState('');
   const [page, setPage] = useState(1);
 
   // Image Preview Lightbox Modal
@@ -56,6 +63,7 @@ export const AdminUserUploadsPage = () => {
           search: search.trim() || undefined,
           status: statusFilter || undefined,
           city: cityFilter || undefined,
+          businessKey: businessKeyFilter || undefined,
         },
       });
       if (res.data?.success) {
@@ -71,7 +79,7 @@ export const AdminUserUploadsPage = () => {
 
   useEffect(() => {
     fetchUploads();
-  }, [statusFilter, cityFilter, page]);
+  }, [statusFilter, cityFilter, businessKeyFilter, page]);
 
   const handleOpenStatusModal = (item) => {
     setSelectedUpload(item);
@@ -171,6 +179,20 @@ export const AdminUserUploadsPage = () => {
 
         <div className="flex items-center gap-3">
           <select
+            value={businessKeyFilter}
+            onChange={(e) => {
+              setBusinessKeyFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Filter uploads by gear type"
+            className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-700"
+          >
+            <option value="">All Gear Types</option>
+            <option value="santhi-gears">Santhi Gears</option>
+            <option value="vignesh-gears">Vignesh Gears</option>
+            <option value="other">Other / Unassigned</option>
+          </select>
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-700"
@@ -232,6 +254,17 @@ export const AdminUserUploadsPage = () => {
                     </span>
                   </div>
 
+                  <p className="text-xs font-bold text-primary">
+                    Gear Type: {getGearTypeLabel(item.businessKey)}
+                  </p>
+                  {item.companyName && <p className="text-xs text-slate-600">Company: {item.companyName}</p>}
+                  {item.brand && <p className="text-xs text-slate-600">Brand: {item.brand}</p>}
+                  <p className="text-xs text-slate-600">
+                    Quantity: {item.quantity || 1}
+                    {item.partNumber ? ` · Parts: ${item.partNumber}` : ''}
+                  </p>
+                  {item.gstNumber && <p className="text-xs text-slate-600">GST: {item.gstNumber}</p>}
+
                   <p className="text-xs text-secondaryText flex items-center gap-1 font-medium">
                     <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                     <span>City: <strong>{item.city || 'Not provided'}</strong></span>
@@ -240,6 +273,11 @@ export const AdminUserUploadsPage = () => {
                   <p className="text-[11px] text-slate-600">
                     Phone: {item.customerPhone || 'N/A'} {item.customerEmail ? `• ${item.customerEmail}` : ''}
                   </p>
+                  {item.dimensions?.width > 0 && (
+                    <p className="text-[10px] text-slate-500">
+                      Image: {item.dimensions.width}×{item.dimensions.height}px ({item.dimensions.megapixels} MP)
+                    </p>
+                  )}
 
                   <p className="text-[10px] text-slate-400 flex items-center gap-1">
                     <Clock className="w-3 h-3" />

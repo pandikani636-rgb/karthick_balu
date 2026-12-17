@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import app from '../src/app.js';
 import { ensureMongoRunning } from '../src/config/mongoLauncher.js';
 import { GearBusinessPage } from '../src/models/GearBusinessPage.js';
+import { UserImageUpload } from '../src/models/UserImageUpload.js';
 
 describe('Backend API Endpoints', () => {
   let server;
@@ -82,6 +83,55 @@ describe('Backend API Endpoints', () => {
     } finally {
       await GearBusinessPage.deleteMany({ businessKey: { $in: businessKeys } });
       if (previousPages.length) await GearBusinessPage.insertMany(previousPages);
+    }
+  });
+
+  it('filters uploaded part details by their gear business type', async () => {
+    const testPrefix = `gear_upload_${Date.now()}`;
+    const adminLogin = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
+    assert.strictEqual(adminLogin.status, 200);
+
+    const testUploads = await UserImageUpload.create([
+      {
+        businessKey: 'santhi-gears',
+        brand: 'Shanthi Gears',
+        quantity: 3,
+        partNumber: 'SAN-TEST-01',
+        customerName: `${testPrefix}_santhi`,
+        imageUrl: `https://example.com/${testPrefix}_santhi.jpg`,
+      },
+      {
+        businessKey: 'vignesh-gears',
+        brand: 'Vignesh Gears',
+        quantity: 5,
+        partNumber: 'VIG-TEST-01',
+        customerName: `${testPrefix}_vignesh`,
+        imageUrl: `https://example.com/${testPrefix}_vignesh.jpg`,
+      },
+    ]);
+
+    try {
+      const [santhiUploads, vigneshUploads] = await Promise.all([
+        request(server)
+          .get('/api/v1/user-uploads/admin')
+          .set('Authorization', `Bearer ${adminLogin.body.token}`)
+          .query({ businessKey: 'santhi-gears', limit: 500 }),
+        request(server)
+          .get('/api/v1/user-uploads/admin')
+          .set('Authorization', `Bearer ${adminLogin.body.token}`)
+          .query({ businessKey: 'vignesh-gears', limit: 500 }),
+      ]);
+
+      assert.strictEqual(santhiUploads.status, 200);
+      assert.strictEqual(vigneshUploads.status, 200);
+      assert.ok(santhiUploads.body.data.some((upload) => upload.customerName === `${testPrefix}_santhi`));
+      assert.ok(vigneshUploads.body.data.some((upload) => upload.customerName === `${testPrefix}_vignesh`));
+      assert.ok(santhiUploads.body.data.every((upload) => upload.businessKey === 'santhi-gears'));
+      assert.ok(vigneshUploads.body.data.every((upload) => upload.businessKey === 'vignesh-gears'));
+    } finally {
+      await UserImageUpload.deleteMany({ _id: { $in: testUploads.map((upload) => upload._id) } });
     }
   });
 

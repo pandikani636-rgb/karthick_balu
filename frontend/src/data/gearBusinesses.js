@@ -21,3 +21,8 @@ export const getGearBusinessRoute = (brand) => {
   }
   return '';
 };
+
+export const getGearBusinessKey = (brand) => {
+  const route = getGearBusinessRoute(brand);
+  return route ? route.split('/').pop() : '';
+};

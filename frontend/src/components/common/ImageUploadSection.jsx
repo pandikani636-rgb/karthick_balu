@@ -23,10 +23,12 @@ import { Button } from './Button';
 import { Spinner } from './Spinner';
 import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
 import api, { getAssetUrl } from '../../services/api';
+import { GEAR_BUSINESSES, getGearBusinessKey } from '../../data/gearBusinesses';
 
-export const ImageUploadSection = () => {
+export const ImageUploadSection = ({ businessKey = '' }) => {
   const { user } = useAuth();
   const { isTamil, t } = useLanguage();
+  const business = GEAR_BUSINESSES[businessKey];
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -42,7 +44,7 @@ export const ImageUploadSection = () => {
   const mobileCameraRef = useRef(null);
 
   // The Form Fields (Contact + Part/Brand Specs)
-  const [brand, setBrand] = useState('All / Multiple Brands');
+  const [brand, setBrand] = useState(() => business?.rfqBrand || 'All / Multiple Brands');
   const [quantity, setQuantity] = useState('25');
   const [partNumber, setPartNumber] = useState('');
   const [companyName, setCompanyName] = useState('');
@@ -315,6 +317,7 @@ export const ImageUploadSection = () => {
       formData.append('gstNumber', gstNumber.trim());
       const specPrefix = `[Brand: ${brand} | Qty: ${quantity || 1} | Parts: ${partNumber.trim() || 'N/A'}]`;
       const combinedNotes = [specPrefix, notes.trim()].filter(Boolean).join(' — ');
+      formData.append('businessKey', businessKey || getGearBusinessKey(brand) || 'other');
       formData.append('brand', brand);
       formData.append('quantity', String(quantity || 1));
       formData.append('partNumber', partNumber.trim());
@@ -394,7 +397,8 @@ export const ImageUploadSection = () => {
                 <select
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-bold text-darkText text-xs focus:ring-2 focus:ring-primary focus:outline-none bg-white"
+                  disabled={Boolean(businessKey)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-bold text-darkText text-xs focus:ring-2 focus:ring-primary focus:outline-none bg-white disabled:cursor-not-allowed disabled:bg-slate-100"
                 >
                   <option value="All / Multiple Brands">Multiple Brands (Mixed BOM)</option>
                   <option value="PIX">PIX Transmissions (Belts - 48% Off MRP)</option>
