@@ -5,6 +5,7 @@ import {
   sendEmail,
   sendQuotationRequestNotificationEmail,
 } from '../services/emailService.js';
+import { generateQuotationPdf } from '../services/quotationPdfService.js';
 import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
 
 export const submitEnquiry = async (req, res, next) => {
@@ -247,24 +248,11 @@ export const getEnquiries = async (req, res, next) => {
 
 export const approveQuotation = async (req, res, next) => {
   try {
-    const { approvedPrice, adminNotes, replyMessage, pdfBase64 } = req.body;
+    const { approvedPrice, adminNotes, replyMessage } = req.body;
     const enquiry = await ContactEnquiry.findById(req.params.id);
 
     if (!enquiry) {
       return res.status(404).json({ success: false, message: 'Quotation not found' });
-    }
-
-    let quotationPdf = null;
-    if (['rfq', 'bulk_order'].includes(enquiry.enquiryType)) {
-      if (typeof pdfBase64 !== 'string' || !pdfBase64.trim()) {
-        return res.status(400).json({ success: false, message: 'Quotation PDF is required for approval' });
-      }
-
-      const base64Content = pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, '');
-      quotationPdf = Buffer.from(base64Content, 'base64');
-      if (quotationPdf.length === 0 || quotationPdf.subarray(0, 5).toString() !== '%PDF-') {
-        return res.status(400).json({ success: false, message: 'A valid quotation PDF is required for approval' });
-      }
     }
 
     enquiry.status = ENQUIRY_STATUS.APPROVED;
@@ -272,6 +260,9 @@ export const approveQuotation = async (req, res, next) => {
     if (adminNotes) enquiry.internalNotes = adminNotes;
     if (replyMessage) enquiry.replyMessage = replyMessage;
     enquiry.approvedAt = new Date();
+    const quotationPdf = ['rfq', 'bulk_order'].includes(enquiry.enquiryType)
+      ? await generateQuotationPdf(enquiry)
+      : null;
     await enquiry.save();
 
     // 1. Send customer in-app notification: "Your quotation has been approved!"
@@ -893,12 +884,11 @@ export const sendQuotationEmail = async (req, res, next) => {
       : `ENQ No: ${enquiry.quotationNumber || 'N/A'}`;
 
     const attachments = [];
-    if (pdfBase64) {
+    if (pdfBase64 || !isInvoice) {
       // Decode base64 PDF
-      const pdfBuffer = Buffer.from(
-        pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, ''),
-        'base64'
-      );
+      const pdfBuffer = pdfBase64
+        ? Buffer.from(pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, ''), 'base64')
+        : await generateQuotationPdf(enquiry);
       attachments.push({
         filename: `${docType.replace(/\s+/g, '_')}_${(enquiry.quotationNumber || 'Doc').replace(/\//g, '-')}.pdf`,
         content: pdfBuffer,

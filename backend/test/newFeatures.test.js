@@ -3,8 +3,28 @@ import assert from 'node:assert';
 import { DEFAULT_SCRAP_ITEMS } from '../src/controllers/scrapPriceController.js';
 import { DEFAULT_ADVERTISEMENT } from '../src/controllers/advertisementController.js';
 import { calculateEstimatedPremium } from '../src/controllers/labourInsuranceController.js';
+import { generateQuotationPdf } from '../src/services/quotationPdfService.js';
 
 describe('New Platform Requirements & Features', () => {
+  describe('Quotation PDF generation', () => {
+    it('generates a valid compact PDF for large quotations', async () => {
+      const quotationPdf = await generateQuotationPdf({
+        quotationNumber: 'QT-TEST-1',
+        name: 'Test Customer',
+        email: 'test@example.com',
+        items: Array.from({ length: 175 }, (_, index) => ({
+          partNumber: `PART-${index + 1}`,
+          quantity: 1,
+          rate: 10,
+          amount: 10,
+        })),
+      });
+
+      assert.strictEqual(quotationPdf.subarray(0, 5).toString(), '%PDF-');
+      assert.ok(quotationPdf.length < 1024 * 1024);
+    });
+  });
+
   describe('Requirement 3: Scrap Material Categories & Rate Card', () => {
     it('should include all 8 required scrap categories in default items', () => {
       const required = [

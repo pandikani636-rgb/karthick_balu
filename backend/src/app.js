@@ -34,6 +34,7 @@ import ticketBookingRoutes from './routes/ticketBookingRoutes.js';
 import scrapPriceRoutes from './routes/scrapPriceRoutes.js';
 import advertisementRoutes from './routes/advertisementRoutes.js';
 import labourInsuranceRoutes from './routes/labourInsuranceRoutes.js';
+import gearBusinessPageRoutes from './routes/gearBusinessPageRoutes.js';
 import { seedDatabase } from './seed/seed.js';
 import { connectDB } from './config/db.js';
 
@@ -145,6 +146,7 @@ app.use('/api/v1/ticket-bookings', ticketBookingRoutes);
 app.use('/api/v1/scrap-prices', scrapPriceRoutes);
 app.use('/api/v1/advertisements', advertisementRoutes);
 app.use('/api/v1/labour-insurance', labourInsuranceRoutes);
+app.use('/api/v1/business-pages', gearBusinessPageRoutes);
 
 // Root endpoint
 app.get('/', (req, res) => {

@@ -5,6 +5,7 @@ import request from 'supertest';
 import mongoose from 'mongoose';
 import app from '../src/app.js';
 import { ensureMongoRunning } from '../src/config/mongoLauncher.js';
+import { GearBusinessPage } from '../src/models/GearBusinessPage.js';
 
 describe('Backend API Endpoints', () => {
   let server;
@@ -39,6 +40,49 @@ describe('Backend API Endpoints', () => {
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);
     assert.ok(Array.isArray(res.body.data));
+  });
+
+  it('stores Santhi Gears and Vignesh Gears page content separately', async () => {
+    const businessKeys = ['santhi-gears', 'vignesh-gears'];
+    const previousPages = await GearBusinessPage.find({ businessKey: { $in: businessKeys } }).lean();
+    const adminLogin = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
+    assert.strictEqual(adminLogin.status, 200);
+
+    try {
+      const santhiUpdate = await request(server)
+        .put('/api/v1/business-pages/santhi-gears')
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
+        .send({
+          heroTitle: 'Santhi isolated title',
+          heroSubtitle: 'Santhi isolated description',
+          products: [{ name: 'Santhi isolated product', partNumber: 'SAN-01' }],
+        });
+      const vigneshUpdate = await request(server)
+        .put('/api/v1/business-pages/vignesh-gears')
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
+        .send({
+          heroTitle: 'Vignesh isolated title',
+          heroSubtitle: 'Vignesh isolated description',
+          products: [{ name: 'Vignesh isolated product', partNumber: 'VIG-01' }],
+        });
+
+      assert.strictEqual(santhiUpdate.status, 200);
+      assert.strictEqual(vigneshUpdate.status, 200);
+
+      const [santhiPage, vigneshPage] = await Promise.all([
+        request(server).get('/api/v1/business-pages/santhi-gears'),
+        request(server).get('/api/v1/business-pages/vignesh-gears'),
+      ]);
+      assert.strictEqual(santhiPage.body.data.heroTitle, 'Santhi isolated title');
+      assert.strictEqual(santhiPage.body.data.products[0].name, 'Santhi isolated product');
+      assert.strictEqual(vigneshPage.body.data.heroTitle, 'Vignesh isolated title');
+      assert.strictEqual(vigneshPage.body.data.products[0].name, 'Vignesh isolated product');
+    } finally {
+      await GearBusinessPage.deleteMany({ businessKey: { $in: businessKeys } });
+      if (previousPages.length) await GearBusinessPage.insertMany(previousPages);
+    }
   });
 
   it('GET /api/v1/services should return services pagination', async () => {
@@ -156,21 +200,12 @@ describe('Backend API Endpoints', () => {
       .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
     assert.strictEqual(adminLogin.status, 200);
 
-    const missingPdfApproval = await request(server)
-      .patch(`/api/v1/enquiries/${submission.body.data.id}/approve`)
-      .set('Authorization', `Bearer ${adminLogin.body.token}`)
-      .send({ approvedPrice: 450 });
-    assert.strictEqual(missingPdfApproval.status, 400);
-
     const approval = await request(server)
       .patch(`/api/v1/enquiries/${submission.body.data.id}/approve`)
       .set('Authorization', `Bearer ${adminLogin.body.token}`)
-      .send({
-        approvedPrice: 450,
-        pdfBase64: `data:application/pdf;base64,${Buffer.from('%PDF-1.4\n%%EOF').toString('base64')}`,
-      });
+      .send({ approvedPrice: 450 });
     assert.strictEqual(approval.status, 200);
-      assert.strictEqual(typeof approval.body.emailSent, 'boolean');
+    assert.strictEqual(typeof approval.body.emailSent, 'boolean');
 
     const approvedQuotes = await request(server)
       .get('/api/v1/enquiries/my-quotations')
