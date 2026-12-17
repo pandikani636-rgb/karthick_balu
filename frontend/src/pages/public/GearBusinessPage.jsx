@@ -10,6 +10,7 @@ import { ImageUploadSection } from '../../components/common/ImageUploadSection';
 export const GearBusinessPage = ({ businessKey }) => {
   const business = GEAR_BUSINESSES[businessKey];
   const [page, setPage] = useState(null);
+  const [publicImages, setPublicImages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -26,6 +27,23 @@ export const GearBusinessPage = ({ businessKey }) => {
       })
       .finally(() => {
         if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [businessKey]);
+
+  useEffect(() => {
+    let active = true;
+    contentService.getPublicGearImages(businessKey)
+      .then((response) => {
+        if (active && response.success && Array.isArray(response.data)) {
+          setPublicImages(response.data);
+        }
+      })
+      .catch((requestError) => {
+        console.error('[Gear Page Public Images Error]', requestError);
       });
 
     return () => {
@@ -127,6 +145,27 @@ export const GearBusinessPage = ({ businessKey }) => {
       <section className="mx-auto max-w-7xl px-5 pb-14 sm:px-8 lg:px-12">
         <ImageUploadSection key={businessKey} businessKey={businessKey} />
       </section>
+
+      {publicImages.length > 0 && (
+        <section className="bg-white py-14">
+          <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-12">
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-primary">Approved part photos</p>
+            <h2 className="mt-2 text-2xl font-black text-slate-900">Photos from {page.businessName} enquiries</h2>
+            <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {publicImages.map((image) => (
+                <figure key={image._id} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+                  <img
+                    src={getAssetUrl(image.imageUrl)}
+                    alt={`${page.businessName} part`}
+                    className="h-64 w-full bg-white object-contain p-3"
+                    loading="lazy"
+                  />
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section id="business-products" className="bg-white py-14">
         <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-12">

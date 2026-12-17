@@ -10,6 +10,7 @@ export const contentService = {
   getBrands: () => api.get('/services/brands'),
   getServiceBySlugOrId: (slugOrId) => api.get(`/services/${slugOrId}`),
   getGearBusinessPage: (businessKey) => api.get(`/business-pages/${businessKey}`),
+  getPublicGearImages: (businessKey) => api.get(`/user-uploads/public/${businessKey}`),
 
   // Packages
   getPackagesByService: (serviceId) => api.get(`/packages/service/${serviceId}`),

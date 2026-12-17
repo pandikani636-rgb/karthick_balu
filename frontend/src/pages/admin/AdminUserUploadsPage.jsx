@@ -50,6 +50,7 @@ export const AdminUserUploadsPage = () => {
   const [newStatus, setNewStatus] = useState('pending');
   const [adminNotes, setAdminNotes] = useState('');
   const [quotedAmount, setQuotedAmount] = useState(0);
+  const [publicOnGearPage, setPublicOnGearPage] = useState(false);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
   const [updating, setUpdating] = useState(false);
 
@@ -86,6 +87,7 @@ export const AdminUserUploadsPage = () => {
     setNewStatus(item.status);
     setAdminNotes(item.adminNotes || '');
     setQuotedAmount(item.quotedAmount || 0);
+    setPublicOnGearPage(Boolean(item.isPublic));
     setIsStatusModalOpen(true);
   };
 
@@ -97,10 +99,14 @@ export const AdminUserUploadsPage = () => {
         status: newStatus,
         adminNotes,
         quotedAmount,
+        isPublic: publicOnGearPage,
       });
 
       if (res.data?.success) {
-        showSuccessAlert('Status Updated', `Upload review status transitioned to ${newStatus}.`);
+        showSuccessAlert(
+          'Upload Updated',
+          `Review status: ${newStatus}. Public gear page display ${publicOnGearPage ? 'approved' : 'disabled'}.`
+        );
         setIsStatusModalOpen(false);
         fetchUploads();
       }
@@ -257,6 +263,11 @@ export const AdminUserUploadsPage = () => {
                   <p className="text-xs font-bold text-primary">
                     Gear Type: {getGearTypeLabel(item.businessKey)}
                   </p>
+                  {item.isPublic && (
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                      Approved for public gear page
+                    </p>
+                  )}
                   {item.companyName && <p className="text-xs text-slate-600">Company: {item.companyName}</p>}
                   {item.brand && <p className="text-xs text-slate-600">Brand: {item.brand}</p>}
                   <p className="text-xs text-slate-600">
@@ -412,6 +423,22 @@ export const AdminUserUploadsPage = () => {
               className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-slate-50"
             />
           </div>
+
+          <label className={`flex items-start gap-2 rounded-xl border p-3 ${['santhi-gears', 'vignesh-gears'].includes(selectedUpload?.businessKey) ? 'border-blue-200 bg-blue-50' : 'border-slate-200 bg-slate-100'}`}>
+            <input
+              type="checkbox"
+              checked={publicOnGearPage}
+              disabled={!['santhi-gears', 'vignesh-gears'].includes(selectedUpload?.businessKey)}
+              onChange={(event) => setPublicOnGearPage(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="block font-bold text-slate-800">Display this photo publicly on its gear page</span>
+              <span className="mt-1 block text-[11px] text-slate-600">
+                Only the image is shown; customer details remain private.
+              </span>
+            </span>
+          </label>
 
           <div className="pt-2 flex justify-end gap-2">
             <Button
