@@ -1406,8 +1406,8 @@ export const InteractivePdfSectionViewer = ({
       const payload = {
         name: orderForm.name,
         phone: orderForm.phone,
-        email: orderForm.email || `${orderForm.phone.replace(/[^0-9]/g, '')}@balumuni-client.com`,
-        subject: `Quotation Request: ${itemsToQuote.map((it) => it.partNumber).join(', ')}`,
+        email: orderForm.email,
+        subject: 'Quotation Request',
         message: `Quotation generated from Products Catalog Section Explorer.\nItems: ${itemsToQuote.length} line items.\nDelivery City: ${orderForm.deliveryLocation}\nNotes: ${orderForm.notes || 'None'}`,
         enquiryType: 'rfq',
         companyName: orderForm.companyName,
@@ -2647,9 +2647,10 @@ export const InteractivePdfSectionViewer = ({
               </div>
 
               <div className="space-y-1">
-                <label className="font-bold text-slate-700">Email Address (For PDF Quotation Delivery)</label>
+                <label className="font-bold text-slate-700">Email Address (For Approved PDF) *</label>
                 <input
                   type="email"
+                  required
                   value={orderForm.email}
                   onChange={(e) => setOrderForm({ ...orderForm, email: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-primary focus:outline-none font-medium"

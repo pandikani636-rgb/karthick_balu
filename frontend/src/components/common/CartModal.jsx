@@ -70,8 +70,8 @@ export const CartModal = () => {
       const payload = {
         name: orderForm.name,
         phone: orderForm.phone,
-        email: orderForm.email || `${orderForm.phone.replace(/[^0-9]/g, '')}@balumuni-client.com`,
-        subject: `B2B Quotation Request: ${cartItems.map((it) => it.partNumber).join(', ')}`,
+        email: orderForm.email,
+        subject: 'B2B Quotation Request',
         message: `Official Quotation generated from Cart.\nItems: ${cartItems.length} line items.\nDestination: ${orderForm.deliveryLocation}\nNotes: ${orderForm.notes || 'None'}`,
         enquiryType: 'rfq',
         companyName: orderForm.companyName,
@@ -359,6 +359,18 @@ export const CartModal = () => {
                     placeholder="e.g. Coimbatore, Tamil Nadu"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 uppercase mb-1">Email Address (For Approved PDF) *</label>
+                <input
+                  type="email"
+                  required
+                  value={orderForm.email}
+                  onChange={(e) => setOrderForm({ ...orderForm, email: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold focus:ring-1 focus:ring-primary focus:outline-none"
+                  placeholder="e.g. procurement@company.com"
+                />
               </div>
 
               <div>

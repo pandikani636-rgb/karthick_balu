@@ -731,8 +731,8 @@ export const PdfCatalogViewer = ({
       const payload = {
         name: orderForm.name,
         phone: orderForm.phone,
-        email: orderForm.email || `${orderForm.phone.replace(/[^0-9]/g, '')}@balumuni-client.com`,
-        subject: `Quotation Request: ${itemsToQuote.map((it) => it.partNumber).join(', ')}`,
+        email: orderForm.email,
+        subject: 'Quotation Request',
         message: `Official B2B Quotation generated from PDF Price List.\nBrand: ${activeBrand}\nDelivery City: ${orderForm.deliveryLocation}\nNotes: ${orderForm.notes || 'None'}`,
         enquiryType: 'rfq',
         companyName: orderForm.companyName,
@@ -2090,6 +2090,20 @@ export const PdfCatalogViewer = ({
                     placeholder="e.g. Coimbatore / Chennai"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Email Address (For Approved PDF) *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={orderForm.email}
+                  onChange={(e) => setOrderForm({ ...orderForm, email: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-primary"
+                  placeholder="e.g. procurement@company.com"
+                />
               </div>
 
               {/* Items Summary preview */}

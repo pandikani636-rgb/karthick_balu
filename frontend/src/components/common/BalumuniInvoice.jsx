@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Printer, Download, FileText, Send, CheckCircle2, ShieldCheck, Mail, Phone, Image as ImageIcon, Pencil } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { useSite } from '../../context/SiteContext';
@@ -162,6 +162,7 @@ export const BalumuniInvoice = ({
   onClose,
   onGenerateInvoice,
   onSendEmail,
+  onPdfGenerator,
   onEdit,
   isCustomerView = false,
 }) => {
@@ -169,6 +170,12 @@ export const BalumuniInvoice = ({
   const { settings } = useSite();
   const navbarLogoSrc = getAssetUrl(settings?.logo || '/bm-logo.png') || '/bm-logo.png';
   const doc = data || invoice || enquiry || quotation;
+  useEffect(() => {
+    if (doc && onPdfGenerator) {
+      onPdfGenerator(() => handleDownloadPdf(true));
+    }
+  }, [doc, onPdfGenerator]);
+
   if (!doc) return null;
 
   const isInvoiceMode = mode === 'invoice' || Boolean(doc.invoiceGenerated && mode !== 'quotation_only');
@@ -344,7 +351,7 @@ export const BalumuniInvoice = ({
   /**
    * High-Resolution jsPDF Download strictly matching the Soft Copy & Print Layout
    */
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = async (returnDataUri = false) => {
     try {
       if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
         await document.fonts.ready;
@@ -846,6 +853,9 @@ export const BalumuniInvoice = ({
       pdf.addImage(tamilImg.dataUrl, 'PNG', pageWidth / 2 - tw / 2, tamilY + (tamilH - th) / 2, tw, th);
     }
 
+    if (returnDataUri) {
+      return pdf.output('datauristring');
+    }
     pdf.save(`${titleText}_${formattedEnquiryNo.replace(/\//g, '-')}.pdf`);
   };
 
