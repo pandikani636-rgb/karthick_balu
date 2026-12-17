@@ -59,8 +59,8 @@ const CATALOG_DROPDOWN_ITEMS = [
     id: 'gearbox',
     label: 'Gearbox',
     choices: [
-      { label: 'Shanthi', to: '/services?brand=Shanthi%20Gears' },
-      { label: 'Vignesh', to: '/services?brand=Vignesh%20Gears' },
+      { label: 'Santhi Gears', to: '/brands/santhi-gears' },
+      { label: 'Vignesh Gears', to: '/brands/vignesh-gears' },
     ],
   },
 ];

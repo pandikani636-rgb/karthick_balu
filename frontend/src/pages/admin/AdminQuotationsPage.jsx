@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FileSpreadsheet,
   CheckCircle,
@@ -88,7 +88,6 @@ export const AdminQuotationsPage = () => {
   const [replyMessage, setReplyMessage] = useState('');
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
   const [approving, setApproving] = useState(false);
-  const quotationPdfGeneratorRef = useRef(null);
 
   // Rejection Modal
   const [rejectionReason, setRejectionReason] = useState('');
@@ -413,7 +412,6 @@ export const AdminQuotationsPage = () => {
 
   // Approval Handlers
   const handleOpenApproveModal = (q) => {
-    quotationPdfGeneratorRef.current = null;
     setSelectedQuotation(q);
     setApprovedPrice(q.approvedPrice || q.targetPrice || q.totalAmount || 0);
     setAdminNotes(q.internalNotes || '');
@@ -427,16 +425,10 @@ export const AdminQuotationsPage = () => {
     e.preventDefault();
     setApproving(true);
     try {
-      const pdfBase64 = await quotationPdfGeneratorRef.current?.();
-      if (!pdfBase64) {
-        throw new Error('Quotation PDF could not be generated. Please try again.');
-      }
-
       const res = await api.patch(`/enquiries/${selectedQuotation._id}/approve`, {
         approvedPrice,
         adminNotes,
         replyMessage,
-        pdfBase64,
       });
 
       if (res.data?.success) {
@@ -1682,17 +1674,6 @@ export const AdminQuotationsPage = () => {
       )}
 
       {/* APPROVE MODAL */}
-      {isApproveModalOpen && selectedQuotation && (
-        <div className="hidden" aria-hidden="true">
-          <BalumuniInvoice
-            data={selectedQuotation}
-            mode="quotation"
-            onPdfGenerator={(generatePdf) => {
-              quotationPdfGeneratorRef.current = generatePdf;
-            }}
-          />
-        </div>
-      )}
       <Modal
         isOpen={isApproveModalOpen}
         onClose={() => setIsApproveModalOpen(false)}

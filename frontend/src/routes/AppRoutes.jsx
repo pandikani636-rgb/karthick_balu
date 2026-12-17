@@ -11,6 +11,7 @@ import { AdminLayout } from '../layouts/AdminLayout';
 const HomePage = lazy(() => import('../pages/public/HomePage').then((m) => ({ default: m.HomePage })));
 const ServicesPage = lazy(() => import('../pages/public/ServicesPage').then((m) => ({ default: m.ServicesPage })));
 const ServiceDetailPage = lazy(() => import('../pages/public/ServiceDetailPage').then((m) => ({ default: m.ServiceDetailPage })));
+const GearBusinessPage = lazy(() => import('../pages/public/GearBusinessPage').then((m) => ({ default: m.GearBusinessPage })));
 const AboutPage = lazy(() => import('../pages/public/AboutPage').then((m) => ({ default: m.AboutPage })));
 const ContactPage = lazy(() => import('../pages/public/ContactPage').then((m) => ({ default: m.ContactPage })));
 const RfqPage = lazy(() => import('../pages/public/RfqPage').then((m) => ({ default: m.RfqPage })));
@@ -54,6 +55,7 @@ const AdminTicketBookingsPage = lazy(() => import('../pages/admin/AdminTicketBoo
 const AdminScrapPricesPage = lazy(() => import('../pages/admin/AdminScrapPricesPage').then((m) => ({ default: m.AdminScrapPricesPage })));
 const AdminAdvertisementsPage = lazy(() => import('../pages/admin/AdminAdvertisementsPage').then((m) => ({ default: m.AdminAdvertisementsPage })));
 const AdminLabourInsurancePage = lazy(() => import('../pages/admin/AdminLabourInsurancePage').then((m) => ({ default: m.AdminLabourInsurancePage })));
+const AdminGearBusinessPage = lazy(() => import('../pages/admin/AdminGearBusinessPage').then((m) => ({ default: m.AdminGearBusinessPage })));
 
 const PageLoadingFallback = () => (
   <div className="min-h-[75vh] w-full flex items-center justify-center p-8">
@@ -70,6 +72,8 @@ export const AppRoutes = () => {
           <Route path="/" element={<HomePage />} />
           <Route path="/services" element={<ServicesPage />} />
           <Route path="/services/:identifier" element={<ServiceDetailPage />} />
+          <Route path="/brands/santhi-gears" element={<GearBusinessPage businessKey="santhi-gears" />} />
+          <Route path="/brands/vignesh-gears" element={<GearBusinessPage businessKey="vignesh-gears" />} />
           <Route path="/rfq" element={<RfqPage />} />
           <Route path="/mrp-pricing" element={<PriceListPage />} />
           <Route path="/price-list" element={<PriceListPage />} />
@@ -117,6 +121,8 @@ export const AppRoutes = () => {
           <Route path="/admin/scrap-prices" element={<AdminScrapPricesPage />} />
           <Route path="/admin/advertisements" element={<AdminAdvertisementsPage />} />
           <Route path="/admin/labour-insurance" element={<AdminLabourInsurancePage />} />
+          <Route path="/admin/santhi-gears" element={<AdminGearBusinessPage businessKey="santhi-gears" />} />
+          <Route path="/admin/vignesh-gears" element={<AdminGearBusinessPage businessKey="vignesh-gears" />} />
           <Route path="/admin/reports" element={<AdminReportsPage />} />
         </Route>
 

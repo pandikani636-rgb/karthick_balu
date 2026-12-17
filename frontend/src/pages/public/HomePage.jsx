@@ -38,6 +38,7 @@ import { formatCurrency } from '../../utils/formatters';
 import { ImageUploadSection } from '../../components/common/ImageUploadSection';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSite } from '../../context/SiteContext';
+import { getGearBusinessRoute } from '../../data/gearBusinesses';
 
 const iconMap = {
   CircleDot,
@@ -647,7 +648,7 @@ export const HomePage = () => {
       title: 'Shanthi Gears Helical, Bevel & Worm Reduction Gearboxes',
       subtitle: 'Precision case-carburized and ground helical and worm speed reducers from Shanthi Gears. Engineered for continuous high-torque speed reduction in heavy industrial drives.',
       ctaText: 'Explore Shanthi Gears',
-      ctaLink: '/services?search=Shanthi',
+      ctaLink: '/brands/santhi-gears',
       secondaryCtaText: 'Custom Gearbox RFQ',
       secondaryCtaLink: '/rfq?brand=Shanthi',
     },
@@ -658,7 +659,7 @@ export const HomePage = () => {
       title: 'Vignesh Gears Custom Spur, Helical & Bevel Gears',
       subtitle: 'Custom precision-cut spur gears, helical drive gears, internal ring gears, and planetary pinions manufactured to exact mill tolerances for heavy machinery drives.',
       ctaText: 'Explore Vignesh Gears',
-      ctaLink: '/services?search=Vignesh',
+      ctaLink: '/brands/vignesh-gears',
       secondaryCtaText: 'Submit Gear Specs',
       secondaryCtaLink: '/rfq?brand=Vignesh',
     },
@@ -949,7 +950,7 @@ export const HomePage = () => {
             {allFourteenBrands.map((b) => (
               <Link
                 key={b.id}
-                to={`/services?brand=${encodeURIComponent(b.name)}`}
+                to={getGearBusinessRoute(b.name) || `/services?brand=${encodeURIComponent(b.name)}`}
                 className="group bg-white rounded-2xl p-4 flex flex-col items-center justify-between text-center transition-all duration-300 hover:shadow-xl hover:-translate-y-1 hover:border-primary border border-slate-200/90"
               >
                 <div className="w-full h-16 sm:h-18 flex items-center justify-center p-2 rounded-xl bg-slate-50 group-hover:bg-blue-50/50 transition-colors">

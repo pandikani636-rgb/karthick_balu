@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import {
   Search,
   RotateCcw,
@@ -17,9 +17,11 @@ import {
   INDUSTRIAL_CATEGORIES,
   compactSearchStr,
 } from '../../utils/officialBrandsData';
+import { getGearBusinessRoute } from '../../data/gearBusinesses';
 
 export const ServicesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const { categories } = useSite();
 
   const resolveBrandFromQuery = (q) => {
@@ -67,6 +69,11 @@ export const ServicesPage = () => {
       setSelectedCategory('ALL');
       setSearch('');
     } else if (brandParam) {
+      const gearBusinessRoute = getGearBusinessRoute(brandParam);
+      if (gearBusinessRoute) {
+        navigate(gearBusinessRoute, { replace: true });
+        return;
+      }
       setSelectedCatalogId('');
       setSelectedBrand(brandParam);
       setSelectedCategory('ALL');
@@ -77,8 +84,18 @@ export const ServicesPage = () => {
       setSelectedCategory(categoryParam);
       setSearch('');
     } else if (searchParam) {
+      const gearBusinessRoute = getGearBusinessRoute(searchParam);
+      if (gearBusinessRoute) {
+        navigate(gearBusinessRoute, { replace: true });
+        return;
+      }
       const matched = resolveBrandFromQuery(searchParam);
       if (matched) {
+        const gearBusinessRoute = getGearBusinessRoute(matched.code);
+        if (gearBusinessRoute) {
+          navigate(gearBusinessRoute, { replace: true });
+          return;
+        }
         setSelectedCatalogId('');
         setSelectedBrand(matched.code);
         setSelectedCategory('ALL');
@@ -87,7 +104,7 @@ export const ServicesPage = () => {
         setSearch(searchParam);
       }
     }
-  }, [searchParams]);
+  }, [searchParams, navigate]);
 
   // All 14 Official Makes + any custom brands uploaded in Admin Panel (all clickable!)
   const allMakesList = useMemo(() => {
@@ -164,6 +181,12 @@ export const ServicesPage = () => {
     const qCompact = compactSearchStr(q);
     if (!qCompact) return;
 
+    const gearBusinessRoute = getGearBusinessRoute(q);
+    if (gearBusinessRoute) {
+      navigate(gearBusinessRoute);
+      return;
+    }
+
     const matchedMake = allMakesList.find((m) => {
       if (m.code === 'ALL') return false;
       const codeC = compactSearchStr(m.code);
@@ -176,6 +199,11 @@ export const ServicesPage = () => {
     });
 
     if (matchedMake) {
+      const gearBusinessRoute = getGearBusinessRoute(matchedMake.code);
+      if (gearBusinessRoute) {
+        navigate(gearBusinessRoute);
+        return;
+      }
       setSelectedCatalogId('');
       setSelectedBrand(matchedMake.code);
       setSelectedSection('ALL');
@@ -200,6 +228,11 @@ export const ServicesPage = () => {
   };
 
   const handleBrandSelect = (brandCode) => {
+    const gearBusinessRoute = getGearBusinessRoute(brandCode);
+    if (gearBusinessRoute) {
+      navigate(gearBusinessRoute);
+      return;
+    }
     setSelectedCatalogId('');
     setSelectedBrand(brandCode);
     setSelectedSection('ALL');

@@ -82,6 +82,13 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
         { label: 'Platform Settings', to: '/admin/settings', icon: Settings },
       ],
     },
+    {
+      groupTitle: 'Dedicated Business Pages',
+      items: [
+        { label: 'Santhi Gears Page', to: '/admin/santhi-gears', icon: Briefcase },
+        { label: 'Vignesh Gears Page', to: '/admin/vignesh-gears', icon: Briefcase },
+      ],
+    },
   ];
 
   return (

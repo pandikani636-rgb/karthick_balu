@@ -11,6 +11,7 @@ export const adminService = {
   createService: (data) => api.post('/services', data),
   updateService: (id, data) => api.put(`/services/${id}`, data),
   deleteService: (id) => api.delete(`/services/${id}`),
+  updateGearBusinessPage: (businessKey, data) => api.put(`/business-pages/${businessKey}`, data),
 
   // Categories
   createCategory: (data) => api.post('/categories', data),

@@ -9,6 +9,7 @@ export const contentService = {
   getServices: (params) => api.get('/services', { params }),
   getBrands: () => api.get('/services/brands'),
   getServiceBySlugOrId: (slugOrId) => api.get(`/services/${slugOrId}`),
+  getGearBusinessPage: (businessKey) => api.get(`/business-pages/${businessKey}`),
 
   // Packages
   getPackagesByService: (serviceId) => api.get(`/packages/service/${serviceId}`),
