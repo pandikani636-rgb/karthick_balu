@@ -24,7 +24,6 @@ const contactEnquirySchema = new mongoose.Schema(
       type: String,
       required: [true, 'Please provide subject'],
       trim: true,
-      maxlength: [150, 'Subject cannot exceed 150 characters'],
     },
     message: {
       type: String,

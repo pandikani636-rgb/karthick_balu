@@ -93,6 +93,29 @@ describe('Backend API Endpoints', () => {
     assert.strictEqual(res.body.data.totalAmount, undefined);
   });
 
+  it('creates quotations with long subjects and large product lists', async () => {
+    const items = Array.from({ length: 175 }, (_, index) => ({
+      partNumber: `BULK-PART-${index + 1}`,
+      quantity: 1,
+      rate: 10,
+      amount: 10,
+    }));
+    const res = await request(server)
+      .post('/api/v1/enquiries')
+      .send({
+        name: 'Bulk Quotation Customer',
+        email: 'bulk-quotation@example.com',
+        subject: `Quotation Request ${'many products '.repeat(20)}`,
+        message: 'Please quote all selected products.',
+        enquiryType: 'rfq',
+        items,
+      });
+
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(res.body.success, true);
+    assert.strictEqual(res.body.data.status, 'new');
+  });
+
   it('does not expose a customer quotation until an admin approves the request', async () => {
     const customerEmail = `quotation_customer_${Date.now()}@example.com`;
     const registration = await request(server)
@@ -133,11 +156,21 @@ describe('Backend API Endpoints', () => {
       .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
     assert.strictEqual(adminLogin.status, 200);
 
-    const approval = await request(server)
+    const missingPdfApproval = await request(server)
       .patch(`/api/v1/enquiries/${submission.body.data.id}/approve`)
       .set('Authorization', `Bearer ${adminLogin.body.token}`)
       .send({ approvedPrice: 450 });
+    assert.strictEqual(missingPdfApproval.status, 400);
+
+    const approval = await request(server)
+      .patch(`/api/v1/enquiries/${submission.body.data.id}/approve`)
+      .set('Authorization', `Bearer ${adminLogin.body.token}`)
+      .send({
+        approvedPrice: 450,
+        pdfBase64: `data:application/pdf;base64,${Buffer.from('%PDF-1.4\n%%EOF').toString('base64')}`,
+      });
     assert.strictEqual(approval.status, 200);
+      assert.strictEqual(typeof approval.body.emailSent, 'boolean');
 
     const approvedQuotes = await request(server)
       .get('/api/v1/enquiries/my-quotations')

@@ -247,11 +247,24 @@ export const getEnquiries = async (req, res, next) => {
 
 export const approveQuotation = async (req, res, next) => {
   try {
-    const { approvedPrice, adminNotes, replyMessage } = req.body;
+    const { approvedPrice, adminNotes, replyMessage, pdfBase64 } = req.body;
     const enquiry = await ContactEnquiry.findById(req.params.id);
 
     if (!enquiry) {
       return res.status(404).json({ success: false, message: 'Quotation not found' });
+    }
+
+    let quotationPdf = null;
+    if (['rfq', 'bulk_order'].includes(enquiry.enquiryType)) {
+      if (typeof pdfBase64 !== 'string' || !pdfBase64.trim()) {
+        return res.status(400).json({ success: false, message: 'Quotation PDF is required for approval' });
+      }
+
+      const base64Content = pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, '');
+      quotationPdf = Buffer.from(base64Content, 'base64');
+      if (quotationPdf.length === 0 || quotationPdf.subarray(0, 5).toString() !== '%PDF-') {
+        return res.status(400).json({ success: false, message: 'A valid quotation PDF is required for approval' });
+      }
     }
 
     enquiry.status = ENQUIRY_STATUS.APPROVED;
@@ -273,7 +286,7 @@ export const approveQuotation = async (req, res, next) => {
     }
 
     // 2. Email customer
-    await sendEmail({
+    const emailResult = await sendEmail({
       to: enquiry.email,
       subject: `Your quotation has been approved! - ${enquiry.quotationNumber || enquiry.subject}`,
       html: `
@@ -288,15 +301,26 @@ export const approveQuotation = async (req, res, next) => {
             <p><strong>Approved Unit Rate:</strong> ₹${enquiry.approvedPrice || enquiry.targetPrice}</p>
             ${replyMessage ? `<p><strong>Note:</strong> ${replyMessage}</p>` : ''}
           </div>
+          ${quotationPdf ? '<p>Your approved quotation PDF is attached to this email.</p>' : ''}
           <p>உங்கள் நம்பிக்கையில் எங்கள் பயணம்!</p>
           <p>Best regards,<br>Balumuni & Associates Sales Desk</p>
         </div>
       `,
+      attachments: quotationPdf
+        ? [{
+            filename: `Quotation_${String(enquiry.quotationNumber || enquiry._id).replace(/[\\/]/g, '-')}.pdf`,
+            content: quotationPdf,
+            contentType: 'application/pdf',
+          }]
+        : [],
     });
 
     res.json({
       success: true,
-      message: 'Quotation approved successfully and notification sent to customer',
+      emailSent: emailResult.success,
+      message: emailResult.success
+        ? 'Quotation approved and PDF sent to customer'
+        : 'Quotation approved, but the customer email could not be sent',
       data: enquiry,
     });
   } catch (error) {
@@ -871,7 +895,10 @@ export const sendQuotationEmail = async (req, res, next) => {
     const attachments = [];
     if (pdfBase64) {
       // Decode base64 PDF
-      const pdfBuffer = Buffer.from(pdfBase64.replace(/^data:application\/pdf;base64,/, ''), 'base64');
+      const pdfBuffer = Buffer.from(
+        pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, ''),
+        'base64'
+      );
       attachments.push({
         filename: `${docType.replace(/\s+/g, '_')}_${(enquiry.quotationNumber || 'Doc').replace(/\//g, '-')}.pdf`,
         content: pdfBuffer,
