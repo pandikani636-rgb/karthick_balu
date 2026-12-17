@@ -2,6 +2,7 @@ import express from 'express';
 import {
   uploadUserImage,
   getMyUserUploads,
+  getPublicGearImages,
   getAdminUserUploads,
   updateUserUploadStatus,
   deleteUserUpload,
@@ -14,6 +15,7 @@ const router = express.Router();
 
 // Public user image upload (authenticated or guest with details)
 router.post('/user-image', optionalAuthenticate, upload.single('image'), uploadUserImage);
+router.get('/public/:businessKey', getPublicGearImages);
 router.get('/mine', authenticate, getMyUserUploads);
 
 // Admin tracking endpoints (supports both / and /admin paths)

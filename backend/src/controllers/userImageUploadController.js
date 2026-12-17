@@ -136,6 +136,28 @@ export const getMyUserUploads = async (req, res, next) => {
   }
 };
 
+export const getPublicGearImages = async (req, res, next) => {
+  try {
+    const { businessKey } = req.params;
+    if (!['santhi-gears', 'vignesh-gears'].includes(businessKey)) {
+      return res.status(404).json({ success: false, message: 'Gear business page not found.' });
+    }
+
+    const uploads = await UserImageUpload.find({ businessKey, isPublic: true })
+      .sort({ createdAt: -1 })
+      .limit(24)
+      .select('imageUrl createdAt')
+      .lean();
+
+    res.json({
+      success: true,
+      data: uploads.map(({ _id, imageUrl, createdAt }) => ({ _id, imageUrl, createdAt })),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getAdminUserUploads = async (req, res, next) => {
   try {
     const { status, city, search, businessKey, page = 1, limit = 50 } = req.query;
@@ -237,11 +259,24 @@ export const getAdminUserUploads = async (req, res, next) => {
 
 export const updateUserUploadStatus = async (req, res, next) => {
   try {
-    const { status, adminNotes, quotedAmount } = req.body;
+    const { status, adminNotes, quotedAmount, isPublic } = req.body;
     const record = await UserImageUpload.findById(req.params.id);
 
     if (!record) {
       return res.status(404).json({ success: false, message: 'Upload record not found' });
+    }
+
+    if (isPublic !== undefined) {
+      if (typeof isPublic !== 'boolean') {
+        return res.status(400).json({ success: false, message: 'Public display approval must be true or false.' });
+      }
+      if (isPublic && !['santhi-gears', 'vignesh-gears'].includes(record.businessKey)) {
+        return res.status(400).json({ success: false, message: 'Only Santhi Gears or Vignesh Gears photos can be published.' });
+      }
+      if (isPublic && (status || record.status) === 'rejected') {
+        return res.status(400).json({ success: false, message: 'Rejected photos cannot be published.' });
+      }
+      record.isPublic = isPublic;
     }
 
     if (status) record.status = status;

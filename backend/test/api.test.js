@@ -86,7 +86,7 @@ describe('Backend API Endpoints', () => {
     }
   });
 
-  it('filters uploaded part details by their gear business type', async () => {
+  it('publishes only Admin-approved gear photos on their matching public page', async () => {
     const testPrefix = `gear_upload_${Date.now()}`;
     const adminLogin = await request(server)
       .post('/api/v1/auth/login')
@@ -101,6 +101,7 @@ describe('Backend API Endpoints', () => {
         partNumber: 'SAN-TEST-01',
         customerName: `${testPrefix}_santhi`,
         imageUrl: `https://example.com/${testPrefix}_santhi.jpg`,
+        isPublic: true,
       },
       {
         businessKey: 'vignesh-gears',
@@ -130,6 +131,24 @@ describe('Backend API Endpoints', () => {
       assert.ok(vigneshUploads.body.data.some((upload) => upload.customerName === `${testPrefix}_vignesh`));
       assert.ok(santhiUploads.body.data.every((upload) => upload.businessKey === 'santhi-gears'));
       assert.ok(vigneshUploads.body.data.every((upload) => upload.businessKey === 'vignesh-gears'));
+
+      const unpublishedVignesh = await request(server).get('/api/v1/user-uploads/public/vignesh-gears');
+      assert.strictEqual(unpublishedVignesh.status, 200);
+      assert.ok(!unpublishedVignesh.body.data.some((image) => image.imageUrl.includes(`${testPrefix}_vignesh`)));
+
+      const approveImage = await request(server)
+        .patch(`/api/v1/user-uploads/admin/${testUploads[1]._id}`)
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
+        .send({ isPublic: true });
+      assert.strictEqual(approveImage.status, 200);
+
+      const [santhiPublicImages, vigneshPublicImages] = await Promise.all([
+        request(server).get('/api/v1/user-uploads/public/santhi-gears'),
+        request(server).get('/api/v1/user-uploads/public/vignesh-gears'),
+      ]);
+      assert.ok(santhiPublicImages.body.data.some((image) => image.imageUrl.includes(`${testPrefix}_santhi`)));
+      assert.ok(vigneshPublicImages.body.data.some((image) => image.imageUrl.includes(`${testPrefix}_vignesh`)));
+      assert.ok(vigneshPublicImages.body.data.every((image) => !('customerName' in image)));
     } finally {
       await UserImageUpload.deleteMany({ _id: { $in: testUploads.map((upload) => upload._id) } });
     }

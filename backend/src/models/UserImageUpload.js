@@ -88,6 +88,11 @@ const userImageUploadSchema = new mongoose.Schema(
       default: 'pending',
       index: true,
     },
+    isPublic: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     partNotes: {
       type: String,
       default: '',
