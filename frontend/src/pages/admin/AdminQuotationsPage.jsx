@@ -96,6 +96,7 @@ export const AdminQuotationsPage = () => {
 
   // Edit Quotation Modal (Requirement 6)
   const [editingQuotation, setEditingQuotation] = useState(null);
+  const [editMode, setEditMode] = useState('quotation');
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   // Admin Manual Create Quotation Modal (Requirement 11)
@@ -479,16 +480,43 @@ export const AdminQuotationsPage = () => {
   };
 
   // Edit Quotation Modal (Requirement 6)
-  const handleOpenEditModal = (q) => {
+  const handleOpenEditModal = (q, explicitMode = null) => {
     setEditingQuotation(q);
+    setEditMode(explicitMode || (q?.invoiceGenerated ? 'invoice' : 'quotation'));
     setIsEditModalOpen(true);
   };
 
   const handleQuotationSaved = (updatedDoc) => {
-    if (updatedDoc && viewingQuotation?._id === updatedDoc._id) {
-      setViewingQuotation(updatedDoc);
+    if (updatedDoc) {
+      setQuotations((prev) =>
+        prev.map((item) => (item._id === updatedDoc._id ? updatedDoc : item))
+      );
+      if (viewingQuotation?._id === updatedDoc._id) {
+        setViewingQuotation(updatedDoc);
+      }
     }
     fetchQuotations();
+  };
+
+  const handleDeleteQuotation = async (q) => {
+    const confirmed = await showConfirmDialog(
+      'Delete Quotation?',
+      `Permanently delete ${formatQuotationNumber(q)} (${q.companyName || q.name || 'Customer'})? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    try {
+      const res = await api.delete(`/enquiries/${q._id}`);
+      if (res.data?.success) {
+        showToast('Quotation deleted successfully');
+        if (viewingQuotation?._id === q._id) {
+          setViewingQuotation(null);
+        }
+        fetchQuotations();
+      }
+    } catch (err) {
+      showErrorAlert('Delete Failed', err.response?.data?.message || err.message);
+    }
   };
 
   // Admin Manual Create Quotation (Requirement 11)
@@ -913,12 +941,23 @@ export const AdminQuotationsPage = () => {
                               {/* Edit Quotation Button */}
                               <button
                                 type="button"
-                                onClick={() => handleOpenEditModal(q)}
+                                onClick={() => handleOpenEditModal(q, 'quotation')}
                                 className="w-20 min-w-[74px] py-1.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                                 title="Edit quotation products, pricing, and details"
                               >
                                 <Edit className="w-3.5 h-3.5 text-slate-600" />
                                 <span>Edit</span>
+                              </button>
+
+                              {/* Delete Quotation Button (Next to Edit) */}
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteQuotation(q)}
+                                className="px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-all flex items-center justify-center gap-1 cursor-pointer"
+                                title="Delete this quotation"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
                               </button>
 
                               {/* Send Email Button */}
@@ -1209,7 +1248,7 @@ export const AdminQuotationsPage = () => {
                 onClose={() => setViewingQuotation(null)}
                 onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
                 onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}
-                onEdit={() => handleOpenEditModal(viewingQuotation)}
+                onEdit={() => handleOpenEditModal(viewingQuotation, viewMode === 'invoice' ? 'invoice' : 'quotation')}
               />
             )}
           </div>
@@ -1429,7 +1468,7 @@ export const AdminQuotationsPage = () => {
       <EditQuotationModal
         isOpen={isEditModalOpen}
         quotation={editingQuotation}
-        mode={viewMode === 'invoice' || editingQuotation?.invoiceGenerated ? 'invoice' : 'quotation'}
+        mode={editMode}
         onClose={() => setIsEditModalOpen(false)}
         onSaved={handleQuotationSaved}
       />

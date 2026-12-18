@@ -37,15 +37,23 @@ export const AdminReportsPage = () => {
     'customers',
     'uploads',
   ]);
-  const [dateRange, setDateRange] = useState('all');
+  const [dateRange, setDateRange] = useState('total');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [exportFormat, setExportFormat] = useState('json');
 
+  const PERIOD_OPTIONS = [
+    { id: 'daily', label: 'Daily Report', sub: 'Today' },
+    { id: 'weekly', label: 'Weekly Report', sub: 'Last 7 Days' },
+    { id: 'monthly', label: 'Monthly Report', sub: 'Current Month' },
+    { id: 'annually', label: 'Annual Report', sub: 'Current Year' },
+    { id: 'total', label: 'Total Report', sub: 'All Time' },
+  ];
+
   // Initial load
   useEffect(() => {
-    handleRunReport('comprehensive', ['orders', 'payments', 'quotations', 'customers', 'uploads'], 'all', 'all');
+    handleRunReport('comprehensive', ['orders', 'payments', 'quotations', 'customers', 'uploads'], 'total', 'all');
   }, []);
 
   const handleModuleToggle = (mod) => {
@@ -78,45 +86,53 @@ export const AdminReportsPage = () => {
     }
   };
 
+  const handleQuickPeriod = async (periodId) => {
+    setDateRange(periodId);
+    await handleRunReport(reportType, selectedModules, periodId, statusFilter);
+    const matched = PERIOD_OPTIONS.find((p) => p.id === periodId);
+    if (matched) showToast(`${matched.label} generated`);
+  };
+
+  const handleDownloadCurrentExcel = async () => {
+    try {
+      const response = await api.post(
+        '/stats/dynamic-report',
+        {
+          reportType,
+          modules: selectedModules,
+          dateRange,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          status: statusFilter,
+          format: 'excel',
+        },
+        { responseType: 'blob' }
+      );
+
+      const blob = new Blob([response.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Balumuni_${dateRange}_Report_${Date.now()}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      showSuccessAlert('Excel Generated', `Your ${dateRange} Excel report has been downloaded successfully.`);
+    } catch (err) {
+      showErrorAlert('Download Error', err.message);
+    }
+  };
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
 
     if (exportFormat === 'excel') {
-      // Download directly from backend Excel stream
-      const queryParams = new URLSearchParams({
-        reportType,
-        dateRange,
-        status: statusFilter,
-      });
-
       try {
-        const response = await api.post(
-          '/stats/dynamic-report',
-          {
-            reportType,
-            modules: selectedModules,
-            dateRange,
-            startDate: startDate || undefined,
-            endDate: endDate || undefined,
-            status: statusFilter,
-            format: 'excel',
-          },
-          { responseType: 'blob' }
-        );
-
-        const blob = new Blob([response.data], {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        });
-        const url = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = `Balumuni_Report_${reportType}_${Date.now()}.xlsx`;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.URL.revokeObjectURL(url);
-
-        showSuccessAlert('Excel Generated', 'Your dynamic Excel report has been downloaded successfully.');
+        await handleDownloadCurrentExcel();
         setIsModalOpen(false);
       } catch (err) {
         showErrorAlert('Download Error', err.message);
@@ -150,6 +166,16 @@ export const AdminReportsPage = () => {
           <Button
             variant="secondary"
             size="sm"
+            onClick={handleDownloadCurrentExcel}
+            className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+          >
+            <Download className="w-4 h-4" />
+            <span>Export Excel (.xlsx)</span>
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5"
           >
@@ -167,6 +193,63 @@ export const AdminReportsPage = () => {
             <Sparkles className="w-4 h-4" />
             <span>Generate Custom Report</span>
           </Button>
+        </div>
+      </div>
+
+      {/* Quick Period Report Generator Bar (Daily, Weekly, Monthly, Annual, Total) */}
+      <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200 shadow-xs space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-primary" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-navy">
+              Quick Generate Report by Period
+            </h3>
+          </div>
+          {reportResult?.periodLabel && (
+            <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-lightBlue text-primary border border-blue-200">
+              Active: {reportResult.periodLabel}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {PERIOD_OPTIONS.map((period) => {
+            const isActive = dateRange === period.id;
+            return (
+              <button
+                key={period.id}
+                type="button"
+                onClick={() => handleQuickPeriod(period.id)}
+                className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-navy text-white border-navy shadow-md'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-200'
+                }`}
+              >
+                <span className="block text-xs font-black">{period.label}</span>
+                <span className={`block text-[10px] mt-0.5 ${isActive ? 'text-amber-300' : 'text-slate-500'}`}>
+                  {period.sub}
+                </span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              setDateRange('custom');
+              setIsModalOpen(true);
+            }}
+            className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+              dateRange === 'custom'
+                ? 'bg-navy text-white border-navy shadow-md'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-200'
+            }`}
+          >
+            <span className="block text-xs font-black">Custom Range</span>
+            <span className={`block text-[10px] mt-0.5 ${dateRange === 'custom' ? 'text-amber-300' : 'text-slate-500'}`}>
+              Pick Start &amp; End
+            </span>
+          </button>
         </div>
       </div>
 
@@ -209,8 +292,26 @@ export const AdminReportsPage = () => {
           <div className="hidden print:block text-center border-b-2 border-slate-900 pb-4">
             <h1 className="text-2xl font-black uppercase text-[#0F3D68]">BALUMUNI AND ASSOCIATES</h1>
             <p className="text-xs font-bold">45B/16 Noorullah Mall, Srivilliputtur, Virudhunagar Dist, Tamilnadu - 626125</p>
-            <p className="text-xs font-bold">Comprehensive Business & Financial Audit Report • {new Date().toLocaleDateString()}</p>
+            <p className="text-xs font-bold">
+              {reportResult.periodLabel || 'Comprehensive Business & Financial Audit Report'} • {new Date().toLocaleDateString()}
+            </p>
           </div>
+
+          {/* Empty state if selected period has 0 records */}
+          {!reportResult.orders?.length &&
+            !reportResult.payments?.length &&
+            !reportResult.quotations?.length &&
+            !reportResult.customers?.length &&
+            !reportResult.uploads?.length && (
+              <div className="bg-white rounded-3xl p-10 border border-slate-200 text-center space-y-2">
+                <p className="font-black text-navy text-sm">
+                  No records found for {reportResult.periodLabel || 'the selected period'}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Try switching to Weekly, Monthly, Annual, or Total Report to inspect records across a wider timeframe.
+                </p>
+              </div>
+            )}
 
           {/* 1. Orders Table (if included) */}
           {reportResult.orders?.length > 0 && (
@@ -250,6 +351,50 @@ export const AdminReportsPage = () => {
                         <td className="py-2.5 px-3 text-right font-mono font-black text-navy">{formatCurrency(o.totalAmount)}</td>
                         <td className="py-2.5 px-3 text-center uppercase font-bold text-[10px]">{o.status}</td>
                         <td className="py-2.5 px-3 text-slate-500">{o.date}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 1.5 Payments & Financial Ledger (if included) */}
+          {reportResult.payments?.length > 0 && (
+            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-4">
+              <div className="flex justify-between items-center border-b pb-3">
+                <h3 className="font-bold text-base text-navy flex items-center gap-2">
+                  <TrendingUp className="w-5 h-5 text-emerald-600" />
+                  <span>Payments &amp; Financial Ledger ({reportResult.payments.length} Transactions)</span>
+                </h3>
+                <span className="text-xs font-black text-emerald-700 font-mono">
+                  Settled: {formatCurrency(s.financial?.settledRevenue || 0)}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b">
+                    <tr>
+                      <th className="py-2.5 px-3">Transaction ID</th>
+                      <th className="py-2.5 px-3">Order Ref</th>
+                      <th className="py-2.5 px-3">Customer</th>
+                      <th className="py-2.5 px-3">Method</th>
+                      <th className="py-2.5 px-3 text-right">Amount</th>
+                      <th className="py-2.5 px-3 text-center">Status</th>
+                      <th className="py-2.5 px-3">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium">
+                    {reportResult.payments.map((p, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-mono font-bold text-primary">{p.transactionId || 'N/A'}</td>
+                        <td className="py-2.5 px-3 font-mono">{p.bookingNumber}</td>
+                        <td className="py-2.5 px-3">{p.customerName}</td>
+                        <td className="py-2.5 px-3 uppercase text-[10px] font-bold">{p.paymentMethod}</td>
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-navy">{formatCurrency(p.amount)}</td>
+                        <td className="py-2.5 px-3 text-center uppercase font-bold text-[10px]">{p.status}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{p.date}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -461,11 +606,12 @@ export const AdminReportsPage = () => {
                 onChange={(e) => setDateRange(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold bg-slate-50"
               >
-                <option value="all">All Available Records</option>
-                <option value="today">Today Only</option>
-                <option value="last7days">Last 7 Days</option>
+                <option value="daily">Daily Report (Today)</option>
+                <option value="weekly">Weekly Report (Last 7 Days)</option>
+                <option value="monthly">Monthly Report (Current Month)</option>
+                <option value="annually">Annual Report (Current Year)</option>
+                <option value="total">Total Report (All Available Records)</option>
                 <option value="last30days">Last 30 Days</option>
-                <option value="thisMonth">Current Month</option>
                 <option value="custom">Custom Date Range</option>
               </select>
             </div>

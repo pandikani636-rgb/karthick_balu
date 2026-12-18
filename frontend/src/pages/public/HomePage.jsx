@@ -36,6 +36,7 @@ import { Button } from '../../components/common/Button';
 import { CardSkeleton } from '../../components/common/Skeleton';
 import { formatCurrency } from '../../utils/formatters';
 import { ImageUploadSection } from '../../components/common/ImageUploadSection';
+import { ScrollReveal } from '../../components/common/ScrollReveal';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSite } from '../../context/SiteContext';
 import { getGearBusinessRoute } from '../../data/gearBusinesses';
@@ -864,8 +865,9 @@ export const HomePage = () => {
 
       {/* 2. Commercial Trust Bar (Translucent Glass Panel) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6 sm:-mt-8 relative z-20">
+        <ScrollReveal variant="up">
         <div className="bg-white/90 backdrop-blur-md rounded-2xl p-4 sm:p-6 shadow-2xl border border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 hover:shadow-3xl transition-all duration-300">
-          <div className="flex items-center gap-4 border-b sm:border-b-0 lg:border-r border-slate-200/70 pb-4 sm:pb-0 lg:pr-4 group">
+          <ScrollReveal delay={40} variant="scale" className="flex items-center gap-4 border-b sm:border-b-0 lg:border-r border-slate-200/70 pb-4 sm:pb-0 lg:pr-4 group">
             <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-smooth shadow-xs">
               <BadgePercent className="w-6 h-6" />
             </div>
@@ -873,9 +875,9 @@ export const HomePage = () => {
               <h4 className="font-bold text-sm text-darkText group-hover:text-primary transition-smooth">45% - 48% Off MRP</h4>
               <p className="text-xs text-secondaryText">On PIX, Fenner, NBC, HCH & Timken</p>
             </div>
-          </div>
+          </ScrollReveal>
 
-          <div className="flex items-center gap-4 border-b sm:border-b-0 lg:border-r border-slate-200/70 pb-4 sm:pb-0 lg:pr-4 group">
+          <ScrollReveal delay={100} variant="scale" className="flex items-center gap-4 border-b sm:border-b-0 lg:border-r border-slate-200/70 pb-4 sm:pb-0 lg:pr-4 group">
             <div className="w-12 h-12 rounded-xl bg-blue-50 text-primary flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-smooth shadow-xs">
               <Truck className="w-6 h-6" />
             </div>
@@ -883,9 +885,9 @@ export const HomePage = () => {
               <h4 className="font-bold text-sm text-darkText group-hover:text-primary transition-smooth">Fast Logistics Dispatch</h4>
               <p className="text-xs text-secondaryText">Insured nationwide express courier</p>
             </div>
-          </div>
+          </ScrollReveal>
 
-          <div className="flex items-center gap-4 border-b sm:border-b-0 lg:border-r border-slate-200/70 pb-4 sm:pb-0 lg:pr-4 group">
+          <ScrollReveal delay={160} variant="scale" className="flex items-center gap-4 border-b sm:border-b-0 lg:border-r border-slate-200/70 pb-4 sm:pb-0 lg:pr-4 group">
             <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-smooth shadow-xs">
               <ShieldCheck className="w-6 h-6" />
             </div>
@@ -893,9 +895,9 @@ export const HomePage = () => {
               <h4 className="font-bold text-sm text-darkText group-hover:text-primary transition-smooth">100% Genuine Products</h4>
               <p className="text-xs text-secondaryText">Factory serial verification</p>
             </div>
-          </div>
+          </ScrollReveal>
 
-          <div className="flex items-center gap-4 group">
+          <ScrollReveal delay={220} variant="scale" className="flex items-center gap-4 group">
             <div className="w-12 h-12 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-smooth shadow-xs">
               <FileSpreadsheet className="w-6 h-6" />
             </div>
@@ -903,17 +905,21 @@ export const HomePage = () => {
               <h4 className="font-bold text-sm text-darkText group-hover:text-primary transition-smooth">B2B GST Tax Invoices</h4>
               <p className="text-xs text-secondaryText">18% Input credit on all orders</p>
             </div>
-          </div>
+          </ScrollReveal>
         </div>
+        </ScrollReveal>
       </section>
 
       {/* 2.5 Home Page Component Photo Upload (Max 20 Megapixels) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <ImageUploadSection />
+        <ScrollReveal variant="up" delay={60}>
+          <ImageUploadSection />
+        </ScrollReveal>
       </section>
 
       {/* 3. Official Industrial Equipments Partner Brands (All 14 Logos from First Image) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <ScrollReveal variant="up">
         <div className="bg-gradient-to-br from-blue-700 via-blue-800 to-indigo-800 rounded-3xl p-6 sm:p-8 md:p-10 shadow-2xl border border-blue-400/40 text-white relative overflow-hidden">
           {/* Subtle background glow */}
           <div className="absolute top-0 right-1/4 w-96 h-96 bg-primary/20 rounded-full blur-3xl pointer-events-none" />
@@ -947,11 +953,11 @@ export const HomePage = () => {
 
           {/* All 14 Brand Logos Grid */}
           <div className="relative z-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3 sm:gap-4">
-            {allFourteenBrands.map((b) => (
+            {allFourteenBrands.map((b, idx) => (
+              <ScrollReveal key={b.id} delay={(idx % 7) * 45} variant="scale" className="flex">
               <Link
-                key={b.id}
                 to={getGearBusinessRoute(b.name) || `/services?brand=${encodeURIComponent(b.name)}`}
-                className="group bg-white rounded-2xl p-4 flex flex-col items-center justify-between text-center transition-all duration-300 hover:shadow-xl hover:-translate-y-1 hover:border-primary border border-slate-200/90"
+                className="w-full group bg-white rounded-2xl p-4 flex flex-col items-center justify-between text-center transition-all duration-300 hover:shadow-xl hover:-translate-y-1.5 hover:border-primary border border-slate-200/90"
               >
                 <div className="w-full h-16 sm:h-18 flex items-center justify-center p-2 rounded-xl bg-slate-50 group-hover:bg-blue-50/50 transition-colors">
                   <img
@@ -973,9 +979,11 @@ export const HomePage = () => {
                   {b.badge}
                 </span>
               </Link>
+              </ScrollReveal>
             ))}
           </div>
         </div>
+        </ScrollReveal>
       </section>
 
       {/* 4.5 Dual Card Section: Travel Booking Carousel + Quick Service Portal (GST, Train, Bus, Flight, Labour Insurance) */}
@@ -983,7 +991,8 @@ export const HomePage = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
           
           {/* Card 1 (Left Division): Interactive Booking Slide Carousel with Prominent Related Images */}
-          <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 rounded-3xl p-5 sm:p-7 border border-blue-800/60 shadow-2xl text-white relative overflow-hidden flex flex-col justify-between group">
+          <ScrollReveal variant="left" delay={40} className="flex">
+          <div className="w-full bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 rounded-3xl p-5 sm:p-7 border border-blue-800/60 shadow-2xl text-white relative overflow-hidden flex flex-col justify-between group hover:-translate-y-0.5 transition-transform duration-300">
             <div className="space-y-4">
               {/* Prominent High-Resolution Image Preview of Current Booking Service */}
               <div className="relative h-48 sm:h-56 w-full rounded-2xl overflow-hidden border border-white/20 shadow-md bg-slate-950 group/img">
@@ -1093,9 +1102,11 @@ export const HomePage = () => {
               </Link>
             </div>
           </div>
+          </ScrollReveal>
 
           {/* Card 2 (Right Division): Exact Order -> 1. GST, 2. Train, 3. Flight, 4. Bus */}
-          <div className="bg-gradient-to-br from-blue-900 via-blue-950 to-slate-900 rounded-3xl p-5 sm:p-7 border border-blue-700/60 shadow-2xl text-white flex flex-col justify-between">
+          <ScrollReveal variant="right" delay={100} className="flex">
+          <div className="w-full bg-gradient-to-br from-blue-900 via-blue-950 to-slate-900 rounded-3xl p-5 sm:p-7 border border-blue-700/60 shadow-2xl text-white flex flex-col justify-between hover:-translate-y-0.5 transition-transform duration-300">
             <div>
               {/* Header */}
               <div className="flex items-center justify-between pb-3 border-b border-white/15 gap-2">
@@ -1306,12 +1317,14 @@ export const HomePage = () => {
               </Link>
             </div>
           </div>
+          </ScrollReveal>
 
         </div>
       </section>
 
       {/* 5. Admin-Added Specific Products With Images */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <ScrollReveal variant="up">
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-8">
           <div>
             <span className="text-xs font-bold text-primary uppercase tracking-widest">
@@ -1328,6 +1341,7 @@ export const HomePage = () => {
             Browse Full Catalog <ChevronRight className="w-4 h-4" />
           </Link>
         </div>
+        </ScrollReveal>
 
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1349,8 +1363,10 @@ export const HomePage = () => {
 
           return (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {displayProducts.map((service) => (
-                <ServiceCard key={service._id} service={service} />
+              {displayProducts.map((service, idx) => (
+                <ScrollReveal key={service._id} delay={(idx % 3) * 70} variant="up" className="h-full">
+                  <ServiceCard service={service} />
+                </ScrollReveal>
               ))}
             </div>
           );
@@ -1359,6 +1375,7 @@ export const HomePage = () => {
 
       {/* 6. Featured Industrial Products & Category Explorer (With Search & Freeze Effect Container) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <ScrollReveal variant="up">
         <div className="bg-gradient-to-br from-white/95 via-sky-50/70 to-blue-50/60 backdrop-blur-md rounded-3xl p-6 sm:p-10 border border-blue-200/80 shadow-[0_16px_45px_-12px_rgba(37,99,235,0.12)] relative overflow-hidden">
           {/* Subtle ice / freeze ambient accent */}
           <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-bl from-blue-300/20 via-sky-200/15 to-transparent rounded-full blur-3xl pointer-events-none" />
@@ -1576,10 +1593,10 @@ export const HomePage = () => {
           ) : (
             /* DEFAULT VIEW: Show Category Image Cards Only (Category Images like in Category Search, not all raw products) */
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative z-10">
-              {defaultProductCategories.map((cat) => (
+              {defaultProductCategories.map((cat, idx) => (
+                <ScrollReveal key={cat.id} delay={idx * 75} variant="scale" className="flex">
                 <div
-                  key={cat.id}
-                  className="bg-white rounded-3xl p-5 border border-blue-200/90 shadow-md hover:shadow-2xl hover:border-primary/50 transition-all duration-300 flex flex-col justify-between group"
+                  className="w-full bg-white rounded-3xl p-5 border border-blue-200/90 shadow-md hover:shadow-2xl hover:-translate-y-1 hover:border-primary/50 transition-all duration-300 flex flex-col justify-between group"
                 >
                   <div className="space-y-3">
                     {/* Category Image Profile */}
@@ -1644,6 +1661,7 @@ export const HomePage = () => {
                     </Link>
                   </div>
                 </div>
+                </ScrollReveal>
               ))}
             </div>
           )}
@@ -1657,22 +1675,25 @@ export const HomePage = () => {
             </Link>
           </div>
         </div>
+        </ScrollReveal>
       </section>
 
       {/* 8. FAQs */}
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+        <ScrollReveal variant="up">
         <div className="text-center mb-10 space-y-2">
           <span className="text-xs font-bold text-primary uppercase tracking-widest">
             Common Questions
           </span>
           <h2 className="text-3xl font-black text-navy">Industrial Buying & Delivery FAQ</h2>
         </div>
+        </ScrollReveal>
 
         <div className="space-y-4">
           {faqs.map((faq, idx) => (
+            <ScrollReveal key={faq._id || idx} delay={(idx % 5) * 55} variant="up">
             <div
-              key={faq._id || idx}
-              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs"
+              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-md transition-all duration-300"
             >
               <button
                 onClick={() => setActiveFaq(activeFaq === idx ? null : idx)}
@@ -1691,6 +1712,7 @@ export const HomePage = () => {
                 </div>
               )}
             </div>
+            </ScrollReveal>
           ))}
         </div>
       </section>
@@ -1698,6 +1720,7 @@ export const HomePage = () => {
       {/* 9. Testimonials */}
       <section className="bg-white/80 backdrop-blur-md py-16 border-y border-slate-200/80 relative z-10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <ScrollReveal variant="up">
           <div className="text-center max-w-xl mx-auto mb-10">
             <span className="text-xs font-bold text-primary uppercase tracking-widest">
               Client Testimonials
@@ -1706,10 +1729,13 @@ export const HomePage = () => {
               Trusted by Maintenance Heads & Plants
             </h2>
           </div>
+          </ScrollReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {testimonials.map((t) => (
-              <TestimonialCard key={t._id} testimonial={t} />
+            {testimonials.map((t, idx) => (
+              <ScrollReveal key={t._id} delay={(idx % 3) * 75} variant="scale" className="h-full">
+                <TestimonialCard testimonial={t} />
+              </ScrollReveal>
             ))}
           </div>
         </div>

@@ -61,6 +61,13 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
   const [uploadsLoading, setUploadsLoading] = useState(false);
   const [uploadsError, setUploadsError] = useState('');
 
+  // Sync brand when businessKey changes
+  useEffect(() => {
+    if (business?.rfqBrand) {
+      setBrand(business.rfqBrand);
+    }
+  }, [business?.rfqBrand]);
+
   // Sync logged in user details if available
   useEffect(() => {
     if (user) {
@@ -275,8 +282,17 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!selectedFile) {
+    const isGearBusiness = Boolean(businessKey);
+
+    if (!selectedFile && !isGearBusiness) {
       setValidationError(isTamil ? 'தயவுசெய்து ஒரு படத்தை தேர்ந்தெடுக்கவும்.' : 'Please select an image file to upload.');
+      return;
+    }
+
+    if (!partNumber.trim()) {
+      setValidationError(
+        isTamil ? 'தயவுசெய்து பார்ட் எண் அல்லது விவரங்களை உள்ளிடவும்.' : 'Please enter part numbers, item codes, or sizes.'
+      );
       return;
     }
 
@@ -301,7 +317,9 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
 
     try {
       const formData = new FormData();
-      formData.append('image', selectedFile);
+      if (selectedFile) {
+        formData.append('image', selectedFile);
+      }
       formData.append('companyName', companyName.trim());
       formData.append('contactPerson', contactPerson.trim());
       formData.append('customerName', contactPerson.trim());
@@ -338,12 +356,19 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
           setCustomerUploads((current) => [record, ...current.filter((upload) => upload._id !== record._id)]);
         }
         await showSuccessAlert(
-          isTamil ? 'படம் வெற்றிகரமாக பதிவேற்றப்பட்டது!' : 'Part Image Uploaded Successfully!',
           isTamil
-            ? `உங்கள் படம் (${dimensions.megapixels} MP) மற்றும் விவரங்கள் சமர்ப்பிக்கப்பட்டுள்ளது.`
-            : `Your part photo (${dimensions.megapixels} MP) and details have been submitted to our technical team.`
+            ? 'விவரங்கள் வெற்றிகரமாக சமர்ப்பிக்கப்பட்டது!'
+            : isGearBusiness
+              ? `${business.name} Request Submitted!`
+              : 'Part Image Uploaded Successfully!',
+          isTamil
+            ? `உங்கள் விவரங்கள் நிர்வாகி ஒப்புதலுக்கு சமர்ப்பிக்கப்பட்டுள்ளது.`
+            : isGearBusiness
+              ? `Your ${business.name} specifications${selectedFile ? ` (${dimensions.megapixels} MP photo)` : ''} have been sent to Admin for approval.`
+              : `Your part photo (${dimensions.megapixels} MP) and details have been submitted to our technical team.`
         );
         handleClearSelected();
+        setPartNumber('');
         setNotes('');
       } else {
         throw new Error(res.data?.message || 'Upload failed');
@@ -359,7 +384,9 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
   const ownCustomerUploads = user?._id
     ? customerUploads.filter((upload) => {
         const uploadUserId = upload.user?._id || upload.user;
-        return String(uploadUserId) === String(user._id) && upload.imageUrl;
+        const matchesUser = String(uploadUserId) === String(user._id);
+        const matchesBusiness = !businessKey || !upload.businessKey || upload.businessKey === businessKey;
+        return matchesUser && matchesBusiness && (businessKey ? true : Boolean(upload.imageUrl));
       })
     : [];
 
@@ -375,10 +402,14 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
           <span>High-Resolution Spec Verification (Up to 20 MP)</span>
         </div>
         <h2 className="text-xl sm:text-2xl lg:text-3xl font-black text-navy tracking-tight">
-          {t('upload_section_title') || 'Upload Industrial Component Photo'}
+          {business
+            ? `${business.name} Enquiry & Component Photo`
+            : t('upload_section_title') || 'Upload Industrial Component Photo'}
         </h2>
         <p className="text-xs sm:text-sm text-secondaryText leading-relaxed">
-          {t('upload_section_subtitle') || 'Upload component photos for instant engineering identification and quotation.'}
+          {business
+            ? `Fill in your ${business.name} part specifications (photo optional) and submit for Admin approval.`
+            : t('upload_section_subtitle') || 'Upload component photos for instant engineering identification and quotation.'}
         </p>
       </div>
 
@@ -573,11 +604,15 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
               variant="accent"
               size="md"
               className="w-full justify-center font-bold inline-flex items-center gap-2 shadow-sm"
-              disabled={loading || !selectedFile}
+              disabled={loading || (!selectedFile && !businessKey)}
               isLoading={loading}
             >
               <Send className="w-4 h-4" />
-              <span>Submit Part Image for Verification</span>
+              <span>
+                {business
+                  ? `Submit ${business.name} Details for Admin Approval`
+                  : 'Submit Part Image for Verification'}
+              </span>
             </Button>
           </div>
 
@@ -585,7 +620,7 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
           <div className="lg:col-span-5 space-y-3">
             <div className="flex items-center justify-between">
               <span className="block text-xs font-bold text-slate-700">
-                Upload Part Photo <span className="text-danger">*</span>
+                Upload Part Photo {businessKey ? <span className="text-slate-400 font-semibold">(Optional)</span> : <span className="text-danger">*</span>}
               </span>
               <span className="text-[10px] text-slate-500 font-semibold">
                 File or Live Camera
@@ -755,32 +790,75 @@ export const ImageUploadSection = ({ businessKey = '' }) => {
       {user?._id ? (
         <div className="relative space-y-3 border-t border-slate-100 pt-5">
           <div>
-            <h3 className="text-sm font-black text-navy">Your uploaded images</h3>
-            <p className="mt-1 text-xs text-secondaryText">Only images uploaded from your signed-in account appear here.</p>
+            <h3 className="text-sm font-black text-navy">
+              {business ? `Your ${business.name} Submissions` : 'Your uploaded images'}
+            </h3>
+            <p className="mt-1 text-xs text-secondaryText">
+              {business
+                ? `Track Admin approval and quoted pricing for your ${business.name} entries.`
+                : 'Only images uploaded from your signed-in account appear here.'}
+            </p>
           </div>
           {uploadsLoading ? (
             <div className="flex justify-center py-6"><Spinner /></div>
           ) : uploadsError ? (
             <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">{uploadsError}</p>
           ) : ownCustomerUploads.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              {ownCustomerUploads.map((upload) => (
-                <figure key={upload._id} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                  <img
-                    src={getAssetUrl(upload.imageUrl)}
-                    alt={upload.originalFileName || 'Your uploaded part'}
-                    className="h-36 w-full object-contain bg-slate-900"
-                    loading="lazy"
-                  />
-                  <figcaption className="space-y-1 p-2 text-[10px]">
-                    <span className="block truncate font-bold text-slate-700">{upload.originalFileName || 'Uploaded part image'}</span>
-                    <span className="block capitalize text-slate-500">{upload.status || 'pending'} · {new Date(upload.createdAt).toLocaleDateString()}</span>
-                  </figcaption>
-                </figure>
-              ))}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {ownCustomerUploads.map((upload) => {
+                const statusBadgeMap = {
+                  approved: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                  quoted: 'bg-purple-100 text-purple-800 border-purple-200',
+                  reviewed: 'bg-blue-100 text-blue-800 border-blue-200',
+                  completed: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                  rejected: 'bg-rose-100 text-rose-800 border-rose-200',
+                  pending: 'bg-amber-100 text-amber-800 border-amber-200',
+                };
+                const badgeCls = statusBadgeMap[upload.status] || statusBadgeMap.pending;
+                return (
+                  <figure key={upload._id} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50 flex flex-col">
+                    {upload.imageUrl ? (
+                      <img
+                        src={getAssetUrl(upload.imageUrl)}
+                        alt={upload.originalFileName || 'Your uploaded part'}
+                        className="h-36 w-full object-contain bg-slate-900"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="h-24 w-full bg-slate-100 flex items-center justify-center text-slate-400">
+                        <FileText className="w-7 h-7" />
+                      </div>
+                    )}
+                    <figcaption className="space-y-1.5 p-2.5 text-[11px] flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="truncate font-bold text-slate-800">
+                          {upload.partNumber || upload.originalFileName || 'Submitted Specs'}
+                        </span>
+                        <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-black uppercase ${badgeCls}`}>
+                          {upload.status || 'pending'}
+                        </span>
+                      </div>
+                      {upload.quantity > 0 && (
+                        <span className="block text-[10px] text-slate-500">Qty: {upload.quantity}</span>
+                      )}
+                      {upload.quotedAmount > 0 && (
+                        <span className="block text-[10px] font-black text-emerald-700">
+                          Quoted: ₹{Number(upload.quotedAmount).toLocaleString('en-IN')}
+                        </span>
+                      )}
+                      {upload.adminNotes && (
+                        <span className="block text-[10px] text-slate-600 line-clamp-2">
+                          Admin: {upload.adminNotes}
+                        </span>
+                      )}
+                      <span className="block text-[10px] text-slate-400">{new Date(upload.createdAt).toLocaleDateString()}</span>
+                    </figcaption>
+                  </figure>
+                );
+              })}
             </div>
           ) : (
-            <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">You have not uploaded any images from this account yet.</p>
+            <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500">You have not submitted any requests from this account yet.</p>
           )}
         </div>
       ) : (

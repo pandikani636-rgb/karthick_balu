@@ -31,7 +31,7 @@ import { BalumuniInvoice } from '../../components/common/BalumuniInvoice';
 import { QuotationExcelViewer } from '../../components/common/QuotationExcelViewer';
 import { EditQuotationModal } from '../../components/common/EditQuotationModal';
 import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatters';
-import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
+import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 
 const createManualInvoiceForm = () => ({
   name: '',
@@ -215,6 +215,27 @@ export const AdminInvoicesPage = () => {
   const handleOpenDocModal = (q, mode = 'invoice') => {
     setViewingQuotation(q);
     setViewMode(mode);
+  };
+
+  const handleDeleteInvoiceQuotation = async (q) => {
+    const confirmed = await showConfirmDialog(
+      'Delete Record?',
+      `Permanently delete ${q.invoiceNumber || formatQuotationNumber(q)} (${q.companyName || q.name || 'Customer'})?`
+    );
+    if (!confirmed) return;
+
+    try {
+      const res = await api.delete(`/enquiries/${q._id}`);
+      if (res.data?.success) {
+        showToast('Record deleted successfully');
+        if (viewingQuotation?._id === q._id) {
+          setViewingQuotation(null);
+        }
+        fetchInvoices();
+      }
+    } catch (err) {
+      showErrorAlert('Delete Failed', err.response?.data?.message || err.message);
+    }
   };
 
   // Format Quotation Number
@@ -470,6 +491,17 @@ export const AdminInvoicesPage = () => {
                             >
                               <Edit className="w-3 h-3" />
                               <span>Edit</span>
+                            </button>
+
+                            {/* Delete Button */}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteInvoiceQuotation(q)}
+                              className="px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition-all flex items-center gap-1 cursor-pointer"
+                              title="Delete this quotation / invoice"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Delete</span>
                             </button>
                           </div>
                         </td>

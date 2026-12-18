@@ -132,6 +132,8 @@ export const AdminUserUploadsPage = () => {
 
   const getStatusBadge = (st) => {
     switch (st) {
+      case 'approved':
+        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
       case 'quoted':
         return 'bg-purple-50 text-purple-800 border-purple-200';
       case 'reviewed':
@@ -394,6 +396,7 @@ export const AdminUserUploadsPage = () => {
               className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-slate-50 text-darkText"
             >
               <option value="pending">Pending Review</option>
+              <option value="approved">Approved</option>
               <option value="reviewed">Reviewed & Identified</option>
               <option value="quoted">Quoted to Customer</option>
               <option value="completed">Completed / Ordered</option>

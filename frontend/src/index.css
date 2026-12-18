@@ -184,8 +184,10 @@
   .animate-stagger-4,
   .animate-float,
   .animate-pulse-slow,
-  .animate-spin-slow {
+  .animate-spin-slow,
+  .scroll-reveal-box {
     animation: none !important;
+    transition: none !important;
     opacity: 1 !important;
     transform: none !important;
   }
