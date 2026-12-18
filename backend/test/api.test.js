@@ -154,6 +154,112 @@ describe('Backend API Endpoints', () => {
     }
   });
 
+  it('accepts user submissions on Santhi Gears & Vignesh Gears without image and supports Admin approval', async () => {
+    const adminLogin = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
+    assert.strictEqual(adminLogin.status, 200);
+    const createdIds = [];
+
+    try {
+      const santhiSubmit = await request(server)
+        .post('/api/v1/user-uploads/user-image')
+        .send({
+          businessKey: 'santhi-gears',
+          brand: 'Shanthi Gears',
+          quantity: 4,
+          partNumber: 'SAN-HELICAL-88',
+          contactPerson: 'Senthil Test',
+          contactNumber: '9876543210',
+          notes: 'Need helical gearbox price',
+        });
+
+      assert.strictEqual(santhiSubmit.status, 201);
+      assert.strictEqual(santhiSubmit.body.success, true);
+      assert.strictEqual(santhiSubmit.body.data.businessKey, 'santhi-gears');
+      assert.strictEqual(santhiSubmit.body.data.status, 'pending');
+      createdIds.push(santhiSubmit.body.data._id);
+
+      const adminList = await request(server)
+        .get('/api/v1/user-uploads/admin')
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
+        .query({ businessKey: 'santhi-gears', includeAllEnquiries: 'true', limit: 100 });
+      assert.strictEqual(adminList.status, 200);
+      assert.ok(adminList.body.data.some((entry) => entry._id === santhiSubmit.body.data._id));
+
+      const approveRes = await request(server)
+        .patch(`/api/v1/user-uploads/admin/${santhiSubmit.body.data._id}`)
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
+        .send({ status: 'approved', quotedAmount: 4200, adminNotes: 'Ready in stock' });
+      assert.strictEqual(approveRes.status, 200);
+      assert.strictEqual(approveRes.body.data.status, 'approved');
+      assert.strictEqual(approveRes.body.data.quotedAmount, 4200);
+    } finally {
+      if (createdIds.length) {
+        await UserImageUpload.deleteMany({ _id: { $in: createdIds } });
+      }
+    }
+  });
+
+  it('supports Daily, Weekly, Monthly, Annual, and Total dynamic reports', async () => {
+    const adminLogin = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
+    assert.strictEqual(adminLogin.status, 200);
+
+    for (const period of ['daily', 'weekly', 'monthly', 'annually', 'total']) {
+      const res = await request(server)
+        .post('/api/v1/stats/dynamic-report')
+        .set('Authorization', `Bearer ${adminLogin.body.token}`)
+        .send({
+          reportType: 'comprehensive',
+          modules: ['orders', 'payments', 'quotations', 'customers', 'uploads'],
+          dateRange: period,
+          format: 'json',
+        });
+      assert.strictEqual(res.status, 200, `Expected 200 for ${period} report`);
+      assert.strictEqual(res.body.success, true);
+      assert.strictEqual(res.body.data.dateRange, period);
+      assert.ok(res.body.data.periodLabel, `Expected periodLabel for ${period}`);
+    }
+  });
+
+  it('allows Admin to edit and delete a quotation', async () => {
+    const adminLogin = await request(server)
+      .post('/api/v1/auth/login')
+      .send({ email: 'BalumuniAndAssociates@gmail.com', password: 'balumuni$987654' });
+    assert.strictEqual(adminLogin.status, 200);
+
+    const created = await request(server)
+      .post('/api/v1/enquiries/admin-create')
+      .set('Authorization', `Bearer ${adminLogin.body.token}`)
+      .send({
+        name: 'Edit Delete Test Client',
+        phone: '9999988888',
+        email: 'edit-delete-test@example.com',
+        items: [{ partNumber: '6205', name: 'NBC 6205', quantity: 2, mrp: 500, discountPercentage: 48, rate: 260, amount: 520 }],
+      });
+    assert.strictEqual(created.status, 201);
+    const id = created.body.data._id;
+
+    const updated = await request(server)
+      .put(`/api/v1/enquiries/${id}`)
+      .set('Authorization', `Bearer ${adminLogin.body.token}`)
+      .send({
+        name: 'Updated Client Name',
+        items: [{ partNumber: '6205', name: 'NBC 6205', quantity: 3, mrp: 500, discountPercentage: 48, rate: 260, amount: 780 }],
+      });
+    assert.strictEqual(updated.status, 200);
+    assert.strictEqual(updated.body.data.name, 'Updated Client Name');
+    assert.strictEqual(updated.body.data.subtotal, 780);
+
+    const deleted = await request(server)
+      .delete(`/api/v1/enquiries/${id}`)
+      .set('Authorization', `Bearer ${adminLogin.body.token}`);
+    assert.strictEqual(deleted.status, 200);
+    assert.strictEqual(deleted.body.success, true);
+  });
+
   it('GET /api/v1/services should return services pagination', async () => {
     const res = await request(server).get('/api/v1/services');
     assert.strictEqual(res.status, 200);

@@ -386,33 +386,51 @@ export const generateDynamicReport = async (req, res, next) => {
     // Build Date Filter
     const dateQuery = {};
     const now = new Date();
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    let periodLabel = 'Total Report (All Time)';
 
-    if (dateRange === 'today') {
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      dateQuery.createdAt = { $gte: todayStart };
-    } else if (dateRange === 'last7days') {
-      const past7 = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      dateQuery.createdAt = { $gte: past7 };
+    if (dateRange === 'daily' || dateRange === 'today') {
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+      dateQuery.createdAt = { $gte: todayStart, $lte: todayEnd };
+      periodLabel = `Daily Report (${todayStart.toLocaleDateString('en-IN')})`;
+    } else if (dateRange === 'weekly' || dateRange === 'last7days') {
+      const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+      dateQuery.createdAt = { $gte: weekStart, $lte: todayEnd };
+      periodLabel = `Weekly Report (${weekStart.toLocaleDateString('en-IN')} - ${todayEnd.toLocaleDateString('en-IN')})`;
+    } else if (dateRange === 'monthly' || dateRange === 'thisMonth') {
+      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+      dateQuery.createdAt = { $gte: monthStart, $lte: todayEnd };
+      periodLabel = `Monthly Report (${now.toLocaleString('en-IN', { month: 'long', year: 'numeric' })})`;
     } else if (dateRange === 'last30days') {
       const past30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      dateQuery.createdAt = { $gte: past30 };
-    } else if (dateRange === 'thisMonth') {
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      dateQuery.createdAt = { $gte: monthStart };
+      dateQuery.createdAt = { $gte: past30, $lte: todayEnd };
+      periodLabel = 'Last 30 Days Report';
+    } else if (dateRange === 'annually' || dateRange === 'yearly' || dateRange === 'thisYear') {
+      const yearStart = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      dateQuery.createdAt = { $gte: yearStart, $lte: todayEnd };
+      periodLabel = `Annual Report (${now.getFullYear()})`;
+    } else if (dateRange === 'total' || dateRange === 'all') {
+      periodLabel = 'Total Report (All Time)';
     } else if (startDate || endDate) {
       dateQuery.createdAt = {};
-      if (startDate) dateQuery.createdAt.$gte = new Date(startDate);
+      if (startDate) {
+        const start = new Date(startDate);
+        start.setHours(0, 0, 0, 0);
+        dateQuery.createdAt.$gte = start;
+      }
       if (endDate) {
         const end = new Date(endDate);
         end.setHours(23, 59, 59, 999);
         dateQuery.createdAt.$lte = end;
       }
+      periodLabel = `Custom Report (${startDate || 'Start'} to ${endDate || 'Now'})`;
     }
 
     const reportData = {
       generatedAt: new Date().toISOString(),
       reportType,
       dateRange,
+      periodLabel,
       modulesIncluded: modules,
       summary: {},
       orders: [],
@@ -554,7 +572,7 @@ export const generateDynamicReport = async (req, res, next) => {
 
     // 4. Customers & Rates Module
     if (modules.includes('customers') || reportType === 'customers' || reportType === 'comprehensive') {
-      const customers = await User.find({ role: ROLES.CUSTOMER }).sort({ createdAt: -1 });
+      const customers = await User.find({ role: ROLES.CUSTOMER, ...dateQuery }).sort({ createdAt: -1 });
 
       let newUsersCount = 0;
       let existingStandardCount = 0;
@@ -614,6 +632,7 @@ export const generateDynamicReport = async (req, res, next) => {
       const summaryRows = [
         ['BALUMUNI & ASSOCIATES - EXECUTIVE BUSINESS AUDIT REPORT'],
         ['Generated Date', new Date().toLocaleString()],
+        ['Report Period', periodLabel],
         ['Report Type', reportType.toUpperCase()],
         ['Date Range', dateRange],
         [''],

@@ -16,10 +16,6 @@ const getBusinessKeyFromBrand = (brand) => {
 
 export const uploadUserImage = async (req, res, next) => {
   try {
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: 'Please upload an image file.' });
-    }
-
     const {
       name = '',
       companyName = '',
@@ -42,19 +38,6 @@ export const uploadUserImage = async (req, res, next) => {
       height,
     } = req.body;
 
-    // Validate 20 Megapixels maximum limit
-    const imgWidth = Number(width) || 0;
-    const imgHeight = Number(height) || 0;
-    const totalPixels = imgWidth * imgHeight;
-    const megapixels = totalPixels > 0 ? Math.round((totalPixels / 1000000) * 10) / 10 : 0;
-
-    if (totalPixels > 20000000) {
-      return res.status(400).json({
-        success: false,
-        message: `Image resolution exceeds maximum allowed limit of 20 Megapixels. Uploaded: ${megapixels} MP (${imgWidth}x${imgHeight}px).`,
-      });
-    }
-
     const brandBusinessKey = getBusinessKeyFromBrand(brand);
     const uploadBusinessKey = businessKey || brandBusinessKey;
     if (!['santhi-gears', 'vignesh-gears', 'other'].includes(uploadBusinessKey)) {
@@ -64,12 +47,30 @@ export const uploadUserImage = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Gear type must match the selected brand.' });
     }
 
+    const isGearBusiness = ['santhi-gears', 'vignesh-gears'].includes(uploadBusinessKey);
+    if (!req.file && !isGearBusiness) {
+      return res.status(400).json({ success: false, message: 'Please upload an image file.' });
+    }
+
+    // Validate 20 Megapixels maximum limit when an image is attached
+    const imgWidth = Number(width) || 0;
+    const imgHeight = Number(height) || 0;
+    const totalPixels = imgWidth * imgHeight;
+    const megapixels = totalPixels > 0 ? Math.round((totalPixels / 1000000) * 10) / 10 : 0;
+
+    if (req.file && totalPixels > 20000000) {
+      return res.status(400).json({
+        success: false,
+        message: `Image resolution exceeds maximum allowed limit of 20 Megapixels. Uploaded: ${megapixels} MP (${imgWidth}x${imgHeight}px).`,
+      });
+    }
+
     const uploadQuantity = Number(quantity);
     if (!Number.isInteger(uploadQuantity) || uploadQuantity < 1) {
       return res.status(400).json({ success: false, message: 'Quantity must be a whole number greater than zero.' });
     }
 
-    const fileUrl = await processUploadedFile(req.file, req);
+    const fileUrl = req.file ? await processUploadedFile(req.file, req) : '';
 
     const personName = name || contactPerson || customerName || (req.user ? req.user.name : 'Guest Customer');
     const userEmail = email || customerEmail || (req.user ? req.user.email : '');
@@ -91,8 +92,8 @@ export const uploadUserImage = async (req, res, next) => {
       gstNumber: gstNumber.trim(),
       city: loc,
       imageUrl: fileUrl,
-      originalFileName: req.file.originalname,
-      fileSize: req.file.size,
+      originalFileName: req.file ? req.file.originalname : '',
+      fileSize: req.file ? req.file.size : 0,
       dimensions: {
         width: imgWidth,
         height: imgHeight,
@@ -104,11 +105,13 @@ export const uploadUserImage = async (req, res, next) => {
 
     // Notify administrators safely
     try {
+      const adminLink = isGearBusiness ? `/admin/${uploadBusinessKey}` : '/admin/user-uploads';
+      const gearLabel = uploadBusinessKey === 'santhi-gears' ? 'Santhi Gears' : uploadBusinessKey === 'vignesh-gears' ? 'Vignesh Gears' : 'Part';
       await notifyAdmins({
-        title: 'New User Part Image Upload',
-        message: `${personName} uploaded a part specification photo (${megapixels > 0 ? megapixels + ' MP' : req.file.originalname}) from ${loc}.`,
+        title: isGearBusiness ? `New ${gearLabel} Submission` : 'New User Part Image Upload',
+        message: `${personName} submitted ${partNumber ? `part "${partNumber}"` : 'a request'}${req.file ? ` (${megapixels > 0 ? megapixels + ' MP' : req.file.originalname})` : ''} from ${loc}.`,
         type: 'system',
-        link: '/admin/user-uploads',
+        link: adminLink,
       });
     } catch (notifErr) {
       console.warn('[Notification Error]:', notifErr.message);
@@ -116,7 +119,9 @@ export const uploadUserImage = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: 'Part image uploaded and verified successfully.',
+      message: isGearBusiness
+        ? 'Submitted successfully for Admin approval.'
+        : 'Part image uploaded and verified successfully.',
       data: record,
     });
   } catch (error) {
@@ -128,7 +133,7 @@ export const getMyUserUploads = async (req, res, next) => {
   try {
     const uploads = await UserImageUpload.find({ user: req.user._id })
       .sort({ createdAt: -1 })
-      .select('user imageUrl originalFileName status createdAt');
+      .select('user imageUrl originalFileName status businessKey brand partNumber quantity quotedAmount adminNotes isPublic createdAt');
 
     res.json({ success: true, data: uploads });
   } catch (error) {
@@ -143,7 +148,11 @@ export const getPublicGearImages = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Gear business page not found.' });
     }
 
-    const uploads = await UserImageUpload.find({ businessKey, isPublic: true })
+    const uploads = await UserImageUpload.find({
+      businessKey,
+      isPublic: true,
+      imageUrl: { $exists: true, $ne: '' },
+    })
       .sort({ createdAt: -1 })
       .limit(24)
       .select('imageUrl createdAt')
@@ -160,7 +169,7 @@ export const getPublicGearImages = async (req, res, next) => {
 
 export const getAdminUserUploads = async (req, res, next) => {
   try {
-    const { status, city, search, businessKey, page = 1, limit = 50 } = req.query;
+    const { status, city, search, businessKey, includeAllEnquiries, page = 1, limit = 50 } = req.query;
     const query = {};
     const andConditions = [];
 
@@ -190,6 +199,7 @@ export const getAdminUserUploads = async (req, res, next) => {
         { customerEmail: { $regex: search, $options: 'i' } },
         { customerPhone: { $regex: search, $options: 'i' } },
         { city: { $regex: search, $options: 'i' } },
+        { partNumber: { $regex: search, $options: 'i' } },
         { partNotes: { $regex: search, $options: 'i' } },
       ] });
     }
@@ -202,36 +212,76 @@ export const getAdminUserUploads = async (req, res, next) => {
     const limitNum = parseInt(limit, 10) || 50;
     const skip = (pageNum - 1) * limitNum;
 
+    const enquiryFilter = includeAllEnquiries === 'true'
+      ? { enquiryType: { $in: ['rfq', 'bulk_order'] } }
+      : { 'customerImages.0': { $exists: true } };
+
     const [uploads, total, enquiriesWithImages] = await Promise.all([
       UserImageUpload.find(query).populate('user', 'name email phone avatar').sort({ createdAt: -1 }).skip(skip).limit(limitNum),
       UserImageUpload.countDocuments(query),
-      ContactEnquiry.find({ 'customerImages.0': { $exists: true } }).sort({ createdAt: -1 }).limit(30),
+      ContactEnquiry.find(enquiryFilter).sort({ createdAt: -1 }).limit(50),
     ]);
 
-    // Format any customerImages from ContactEnquiry into unified upload cards
+    // Format any customerImages or gear RFQs from ContactEnquiry into unified upload cards
     const mappedEnquiryUploads = [];
     enquiriesWithImages.forEach((eq) => {
-      (eq.customerImages || []).forEach((cImg, idx) => {
+      const eqBusinessKey = getBusinessKeyFromBrand(eq.brand);
+      const mappedStatus = eq.status === 'new' ? 'pending' : eq.status;
+      if (status && status !== 'all' && mappedStatus !== status) return;
+
+      if (Array.isArray(eq.customerImages) && eq.customerImages.length > 0) {
+        eq.customerImages.forEach((cImg, idx) => {
+          mappedEnquiryUploads.push({
+            _id: `${eq._id}_img_${idx}`,
+            isEnquiryRecord: true,
+            customerName: eq.name,
+            contactPerson: eq.name,
+            customerEmail: eq.email,
+            customerPhone: eq.phone,
+            companyName: eq.companyName,
+            gstNumber: eq.gstin || '',
+            city: eq.deliveryLocation || 'Srivilliputtur',
+            imageUrl: cImg.url,
+            originalFileName: cImg.filename || `Quotation-Photo-${eq.quotationNumber || 'RFQ'}.jpg`,
+            partNotes: `Quotation #${eq.quotationNumber || 'N/A'}: ${eq.partNumber || eq.subject || 'Industrial component spec'}`,
+            status: mappedStatus,
+            businessKey: eqBusinessKey,
+            brand: eq.brand || '',
+            quantity: eq.quantity || 1,
+            partNumber: eq.partNumber || '',
+            quotedAmount: eq.approvedPrice || eq.targetPrice || 0,
+            adminNotes: eq.internalNotes || '',
+            createdAt: cImg.uploadedAt || eq.createdAt,
+            quotationId: eq._id,
+            quotationNumber: eq.quotationNumber || '',
+          });
+        });
+      } else if (includeAllEnquiries === 'true' && ['santhi-gears', 'vignesh-gears'].includes(eqBusinessKey)) {
         mappedEnquiryUploads.push({
-          _id: `${eq._id}_img_${idx}`,
+          _id: `eq_${eq._id}`,
+          isEnquiryRecord: true,
           customerName: eq.name,
           contactPerson: eq.name,
           customerEmail: eq.email,
           customerPhone: eq.phone,
           companyName: eq.companyName,
+          gstNumber: eq.gstin || '',
           city: eq.deliveryLocation || 'Srivilliputtur',
-          imageUrl: cImg.url,
-          originalFileName: cImg.filename || `Quotation-Photo-${eq.quotationNumber || 'RFQ'}.jpg`,
-          partNotes: `Quotation #${eq.quotationNumber || 'N/A'}: ${eq.partNumber || eq.subject || 'Industrial component spec'}`,
-          status: eq.status === 'approved' ? 'reviewed' : 'pending',
-          businessKey: getBusinessKeyFromBrand(eq.brand),
+          imageUrl: '',
+          originalFileName: '',
+          partNotes: eq.message || eq.subject || '',
+          status: mappedStatus,
+          businessKey: eqBusinessKey,
           brand: eq.brand || '',
           quantity: eq.quantity || 1,
           partNumber: eq.partNumber || '',
-          createdAt: cImg.uploadedAt || eq.createdAt,
+          quotedAmount: eq.approvedPrice || eq.targetPrice || 0,
+          adminNotes: eq.internalNotes || '',
+          createdAt: eq.createdAt,
           quotationId: eq._id,
+          quotationNumber: eq.quotationNumber || '',
         });
-      });
+      }
     });
 
     // Merge direct UserImageUpload records with Enquiry customer images
@@ -287,12 +337,13 @@ export const updateUserUploadStatus = async (req, res, next) => {
 
     // If user is registered, notify them
     if (record.user) {
+      const effectiveStatus = status || record.status || 'updated';
       await createNotification({
         recipient: record.user,
-        title: `Part Specification Review: ${status.toUpperCase()}`,
-        message: `Your uploaded image specification has been reviewed. Status: ${status}${quotedAmount ? ` | Quoted Rate: ₹${quotedAmount}` : ''}.`,
+        title: `Part Specification Review: ${String(effectiveStatus).toUpperCase()}`,
+        message: `Your uploaded specification has been reviewed. Status: ${effectiveStatus}${quotedAmount ? ` | Quoted Rate: ₹${quotedAmount}` : ''}.`,
         type: 'system',
-        link: '/customer/profile',
+        link: ['santhi-gears', 'vignesh-gears'].includes(record.businessKey) ? `/brands/${record.businessKey}` : '/customer/profile',
       });
     }
 

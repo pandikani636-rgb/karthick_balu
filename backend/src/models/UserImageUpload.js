@@ -67,7 +67,7 @@ const userImageUploadSchema = new mongoose.Schema(
     },
     imageUrl: {
       type: String,
-      required: true,
+      default: '',
     },
     originalFileName: {
       type: String,
@@ -84,7 +84,7 @@ const userImageUploadSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['pending', 'reviewed', 'quoted', 'completed', 'rejected'],
+      enum: ['pending', 'approved', 'reviewed', 'quoted', 'completed', 'rejected'],
       default: 'pending',
       index: true,
     },
