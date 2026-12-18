@@ -1281,6 +1281,8 @@ export const InteractivePdfSectionViewer = ({
         ...prev,
         {
           category: currentSection?.name || activeCategoryName || product.brand || 'Industrial Parts',
+          brand: product.brand || activeBrand || '',
+          image: getSectionImage(currentSection?.name) || currentSection?.image || '',
           partNumber: product.partNumber,
           name: product.name,
           description: `${product.brand ? product.brand + ' - ' : ''}${product.partNumber}`,

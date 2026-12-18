@@ -19,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { formatCurrency } from '../../utils/formatters';
 import { showToast, showErrorAlert } from '../../utils/alerts';
 import { contentService } from '../../services/contentService';
+import { getProductImageUrl } from '../../utils/productImages';
 import { Spinner } from './Spinner';
 
 export const CartModal = () => {
@@ -177,7 +178,7 @@ export const CartModal = () => {
                   <div className="flex items-center gap-3 overflow-hidden">
                     <div className="w-12 h-12 rounded-xl bg-slate-50 border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
                       <img
-                        src={item.image || '/belts/pix-section-c.jpg'}
+                        src={getProductImageUrl(item)}
                         alt={item.name}
                         className="w-full h-full object-contain"
                       />

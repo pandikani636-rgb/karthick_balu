@@ -108,16 +108,169 @@ export const PRODUCT_SPECIFIC_IMAGES = {
   '6309': '/bearings/imgg14.jpg',
 };
 
+const NON_AUTHORITATIVE_STOCK_HOSTS = [
+  'unsplash.com',
+  'cobrel.co.za',
+  'rodavictoriausa.com',
+  'bearingboys.co.uk',
+  'bearingrevolution.co.uk',
+  'tistatic.com',
+];
+
+const GENERIC_FALLBACK_BELT_IMAGES = new Set([
+  '/belts/pix-section-c.jpg',
+  '/belts/PIX C 70 Classical V-Belt.jpg',
+]);
+
+/**
+ * Detects canonical brand name from product/item metadata or description text.
+ */
+export const detectProductBrand = (productOrText) => {
+  const combined =
+    typeof productOrText === 'string'
+      ? productOrText.toLowerCase()
+      : `${productOrText?.brand || ''} ${productOrText?.categoryName || ''} ${
+          typeof productOrText?.category === 'object'
+            ? productOrText?.category?.name || ''
+            : productOrText?.category || ''
+        } ${productOrText?.subcategoryName || ''} ${productOrText?.name || ''} ${
+          productOrText?.title || ''
+        } ${productOrText?.description || ''} ${productOrText?.partNumber || ''} ${
+          productOrText?.section || ''
+        }`.toLowerCase();
+
+  if (/\bfenner\b|jk\s*fenner/.test(combined)) return 'JK Fenner';
+  if (/\bnbc\b/.test(combined)) return 'NBC';
+  if (/\bpix\b/.test(combined)) return 'PIX';
+  if (/\bskf\b/.test(combined)) return 'SKF';
+  if (/\btimken\b/.test(combined)) return 'Timken';
+  if (/\bfag\b/.test(combined)) return 'FAG';
+  if (/\bntn\b/.test(combined)) return 'NTN';
+  if (/\bdiamond\b/.test(combined)) return 'Diamond';
+  if (/\bsiemens\b/.test(combined)) return 'Siemens';
+  if (/\bcrompton\b/.test(combined)) return 'Crompton';
+  if (/\babb\b/.test(combined)) return 'ABB';
+  if (/bharat\s*bijlee|bharath\s*bijili/.test(combined)) return 'Bharat Bijlee';
+  if (/shanthi|santhi/.test(combined)) return 'Shanthi Gears';
+  if (/vignesh|vignessh/.test(combined)) return 'Vignesh Gears';
+  if (/\bhch\b/.test(combined)) return 'HCH';
+  return '';
+};
+
+/**
+ * Resolves the authentic brand-matched image for a given canonical brand & text context.
+ */
+const resolveBrandImage = (detectedBrand, combined) => {
+  switch (detectedBrand) {
+    case 'JK Fenner': {
+      if (combined.includes('spc') || combined.includes('pt 3150') || combined.includes('3150')) {
+        return '/belts/Fenner SPC PT 3150 Power Transmissio.jpg';
+      }
+      if (
+        combined.includes('c 70') ||
+        combined.includes('c-70') ||
+        combined.includes('c70') ||
+        combined.includes('belt') ||
+        combined.includes('classical')
+      ) {
+        return '/belts/Fenner C 70 Classical V-Belt.jpg';
+      }
+      return '/bannerImages/jkFenner.webp';
+    }
+    case 'NBC': {
+      if (combined.includes('taper') || combined.includes('roller')) {
+        return '/bannerImages/nbcandTapper role.webp';
+      }
+      return '/bearings/img10.jpg';
+    }
+    case 'PIX': {
+      if (combined.includes('spc 2360') || combined.includes('2360')) {
+        return '/belts/PIX SPC 2360 Wedge Belt.jpg';
+      }
+      if (combined.includes('8v') || combined.includes('5v') || combined.includes('3v')) {
+        return '/belts/PIX 8V-1900 Heavy Duty V-Belt.jpg';
+      }
+      if (combined.includes('pt 3150') || combined.includes('3150')) {
+        return '/belts/PIX SPC PT 3150 Power Transmission.jpg';
+      }
+      if (combined.includes('c 70') || combined.includes('c-70') || combined.includes('c70')) {
+        return '/belts/PIX C 70 Classical V-Belt.jpg';
+      }
+      if (combined.includes('section d') || /\bd[\s_-]?\d+/.test(combined)) {
+        return '/belts/pix-section-d.jpg';
+      }
+      if (combined.includes('section e') || /\be[\s_-]?\d+/.test(combined)) {
+        return '/belts/pix-section-e.jpg';
+      }
+      if (combined.includes('section b') || /\bb[\s_-]?\d+/.test(combined)) {
+        return '/belts/pix-section-b.jpg';
+      }
+      if (combined.includes('section a') || /\ba[\s_-]?\d+/.test(combined)) {
+        return '/belts/pix-section-a.jpg';
+      }
+      if (
+        combined.includes('wedge') ||
+        combined.includes('spz') ||
+        combined.includes('spa') ||
+        combined.includes('spb') ||
+        combined.includes('spc')
+      ) {
+        return '/belts/PIX SPC 2360 Wedge Belt.jpg';
+      }
+      if (combined.includes('section c') || /\bc[\s_-]?\d+/.test(combined)) {
+        return '/belts/pix-section-c.jpg';
+      }
+      return '/bannerImages/pix.jpg';
+    }
+    case 'SKF': {
+      if (combined.includes('7322 2x')) return '/bearings/img1.jpg';
+      if (combined.includes('7322')) return '/bearings/img2.jpg';
+      return '/bannerImages/skf.jpg';
+    }
+    case 'Timken': {
+      if (combined.includes('6313')) return '/bearings/img3.jpg';
+      return '/bannerImages/timken.jpg';
+    }
+    case 'FAG':
+      return '/bannerImages/fagSperhical.jpg';
+    case 'NTN':
+      return '/bannerImages/NTN.jpg';
+    case 'Diamond':
+      return '/bannerImages/diamondRollerChain.jpg';
+    case 'Siemens':
+      return '/bannerImages/siemens.jpg';
+    case 'Crompton':
+      return '/bannerImages/crompton.jpg';
+    case 'ABB':
+      return '/bannerImages/ABB.jpg';
+    case 'Bharat Bijlee':
+      return '/bannerImages/bharath Bijili.jpg';
+    case 'Shanthi Gears':
+      return '/bannerImages/santhiGears.jpg';
+    case 'Vignesh Gears':
+      return '/bannerImages/vignesh Gears.jpg';
+    case 'HCH': {
+      for (const [key, imagePath] of Object.entries(PRODUCT_SPECIFIC_IMAGES)) {
+        if (combined.includes(key)) return imagePath;
+      }
+      return '/bearings/img11.jpg';
+    }
+    default:
+      return '';
+  }
+};
+
 /**
  * Intelligently resolves the most accurate, authentic industrial engineering image
- * prioritizing local photo assets from the belts, bearings, and banner folders.
- * Guarantees NO unrelated stock photos or parking garage images ever appear.
+ * prioritizing brand-matched assets from belts, bearings, and bannerImages folders.
+ * Guarantees NO unrelated stock photos or mismatched brand images appear.
  */
 export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
   if (!productOrImage) return INDUSTRIAL_IMAGE_CATALOG.vBelt;
 
   let currentImage = '';
   let name = '';
+  let description = '';
   let categoryName = '';
   let subcategoryName = '';
   let partNumber = '';
@@ -130,6 +283,7 @@ export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
   } else if (typeof productOrImage === 'object') {
     currentImage = productOrImage.mainImage || productOrImage.image || productOrImage.imageUrl || '';
     name = productOrImage.name || productOrImage.title || '';
+    description = productOrImage.description || '';
     categoryName =
       (typeof productOrImage.category === 'object' ? productOrImage.category?.name : productOrImage.category) ||
       productOrImage.categoryName ||
@@ -141,49 +295,65 @@ export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
     brand = productOrImage.brand || '';
   }
 
-  // 1. If image is an explicit uploaded or authentic local path, return immediately
-  if (
-    currentImage &&
-    (currentImage.startsWith('/belts/') ||
-      currentImage.startsWith('/bearings/') ||
-      currentImage.startsWith('/banners/') ||
-      currentImage.startsWith('/bannerImages/') ||
-      currentImage.startsWith('/uploads/') ||
-      currentImage.startsWith('data:image') ||
-      ((currentImage.startsWith('http://') || currentImage.startsWith('https://')) &&
-        !currentImage.includes('unsplash.com') &&
-        !currentImage.includes('cobrel.co.za')))
-  ) {
-    return getAssetUrl(currentImage) || currentImage;
-  }
-
   const pNorm = (partNumber || '').trim().toLowerCase();
   const nNorm = (name || '').trim().toLowerCase();
+  const dNorm = (description || '').trim().toLowerCase();
   const bNorm = (brand || '').trim().toLowerCase();
   const sNorm = (section || '').trim().toLowerCase();
   const subNorm = (subcategoryName || '').trim().toLowerCase();
   const catNorm = (categoryName || '').trim().toLowerCase();
-  const combined = `${bNorm} ${pNorm} ${nNorm} ${sNorm} ${subNorm} ${catNorm}`.toLowerCase();
+  const combined = `${bNorm} ${pNorm} ${nNorm} ${dNorm} ${sNorm} ${subNorm} ${catNorm}`.toLowerCase();
 
-  // 2. Direct dictionary lookup
+  const detectedBrand = detectProductBrand(combined);
+  const isExternalStockHotlink = NON_AUTHORITATIVE_STOCK_HOSTS.some((host) =>
+    currentImage.toLowerCase().includes(host)
+  );
+  const isStaleGenericBeltFallback =
+    GENERIC_FALLBACK_BELT_IMAGES.has(currentImage) && detectedBrand && detectedBrand !== 'PIX';
+
+  // 1. If image is an explicit uploaded or authentic local path (and not a stale wrong-brand fallback), return immediately
+  if (
+    currentImage &&
+    !isExternalStockHotlink &&
+    !isStaleGenericBeltFallback &&
+    (currentImage.startsWith('/belts/') ||
+      currentImage.startsWith('/bearings/') ||
+      currentImage.startsWith('/banners/') ||
+      currentImage.startsWith('/bannerImages/') ||
+      currentImage.startsWith('/brands/') ||
+      currentImage.startsWith('/uploads/') ||
+      currentImage.startsWith('data:image') ||
+      currentImage.startsWith('http://') ||
+      currentImage.startsWith('https://'))
+  ) {
+    return getAssetUrl(currentImage) || currentImage;
+  }
+
+  // 2. Explicit Brand-to-Image resolution (NBC -> NBC, Fenner -> Fenner, PIX -> PIX, etc.)
+  if (detectedBrand) {
+    const brandImg = resolveBrandImage(detectedBrand, combined);
+    if (brandImg) return brandImg;
+  }
+
+  // 3. Direct dictionary lookup when no explicit brand conflicted
   for (const [key, imagePath] of Object.entries(PRODUCT_SPECIFIC_IMAGES)) {
     if (pNorm === key || nNorm.includes(key) || combined.includes(key)) {
       return imagePath;
     }
   }
 
-  // 3. Section & Part Code Pattern Matching for Transmission Belts
-  // 3a. Section D (32 x 19 mm) Heavy Duty wrapped V-belt
+  // 4. Section & Part Code Pattern Matching for Transmission Belts
+  // 4a. Section D (32 x 19 mm) Heavy Duty wrapped V-belt
   if (/^d(\s*[-_/\s]?\d+|\b)/i.test(pNorm) || combined.includes('section d') || combined.includes('32 x 19')) {
     return '/belts/pix-section-d.jpg';
   }
 
-  // 3b. Section E (38 x 23 mm) Heavy Crusher Drive
+  // 4b. Section E (38 x 23 mm) Heavy Crusher Drive
   if (/^e(\s*[-_/\s]?\d+|\b)/i.test(pNorm) || combined.includes('section e') || combined.includes('38 x 23')) {
     return '/belts/pix-section-e.jpg';
   }
 
-  // 3c. Narrow Heavy Duty Cogged Belts: 8V, 5V, 3V
+  // 4c. Narrow Heavy Duty Cogged Belts: 8V, 5V, 3V
   if (
     /^(8v|5v|3v)(\s*[-_/\s]?\d+|\b)/i.test(pNorm) ||
     combined.includes('8v') ||
@@ -194,7 +364,7 @@ export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
     return '/belts/PIX 8V-1900 Heavy Duty V-Belt.jpg';
   }
 
-  // 3d. Metric Wedge Belts: SPZ, SPA, SPB, SPC
+  // 4d. Metric Wedge Belts: SPZ, SPA, SPB, SPC
   if (
     /^(spz|spa|spb|spc)(\s*[-_/\s]?\d+|\b)/i.test(pNorm) ||
     combined.includes('wedge') ||
@@ -206,7 +376,7 @@ export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
     return '/belts/PIX SPC 2360 Wedge Belt.jpg';
   }
 
-  // 3e. Hexagonal / Double-V / Cogged / Ribbed / PT: AA, BB, CC, AX, BX, CX, XPZ, XPA, XPB, XPC, PJ, PK, PL, PM
+  // 4e. Hexagonal / Double-V / Cogged / Ribbed / PT: AA, BB, CC, AX, BX, CX, XPZ, XPA, XPB, XPC, PJ, PK, PL, PM
   if (
     /^(aa|bb|cc|ax|bx|cx|xpz|xpa|xpb|xpc|pj|pk|pl|pm)(\s*[-_/\s]?\d+|\b)/i.test(pNorm) ||
     combined.includes('hexagonal') ||
@@ -220,20 +390,17 @@ export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
     return '/belts/PIX SPC PT 3150 Power Transmission.jpg';
   }
 
-  // 3f. Classical V-Belts: Section C
+  // 4f. Classical V-Belts: Section C
   if (/^c(\s*[-_/\s]?\d+|\b)/i.test(pNorm) || combined.includes('section c') || combined.includes('22 x 14')) {
-    if (bNorm.includes('fenner')) {
-      return '/belts/Fenner C 70 Classical V-Belt.jpg';
-    }
     return '/belts/pix-section-c.jpg';
   }
 
-  // 3g. Classical V-Belts: Section B
+  // 4g. Classical V-Belts: Section B
   if (/^b(\s*[-_/\s]?\d+|\b)/i.test(pNorm) || combined.includes('section b') || combined.includes('17 x 11')) {
     return '/belts/pix-section-b.jpg';
   }
 
-  // 3h. Classical V-Belts: Section A, FHP
+  // 4h. Classical V-Belts: Section A, FHP
   if (/^(a|fhp)(\s*[-_/\s]?\d+|\b)/i.test(pNorm) || combined.includes('section a') || combined.includes('13 x 8')) {
     return '/belts/pix-section-a.jpg';
   }
@@ -244,39 +411,36 @@ export const getProductImageUrl = (productOrImage, optionalCategory = '') => {
     combined.includes('v-belt') ||
     combined.includes('v belt')
   ) {
-    if (bNorm.includes('fenner')) {
-      return '/belts/Fenner C 70 Classical V-Belt.jpg';
-    }
     return '/belts/pix-section-c.jpg';
   }
 
-  // 4. Bearings by brand & series
-  if (combined.includes('nbc') || combined.includes('6405') || combined.includes('6400')) {
+  // 5. Bearings & pulleys by part number / series
+  if (combined.includes('6405') || combined.includes('6400')) {
     return '/bearings/img10.jpg';
   }
-  if (combined.includes('timken') || combined.includes('6313') || combined.includes('taper')) {
+  if (combined.includes('6313') || combined.includes('taper')) {
     return '/bearings/img3.jpg';
   }
-  if (combined.includes('skf') || combined.includes('7322') || combined.includes('angular')) {
+  if (combined.includes('7322') || combined.includes('angular')) {
     return '/bearings/img1.jpg';
   }
-  if (combined.includes('hch') || combined.includes('6203') || combined.includes('6204') || combined.includes('6205')) {
+  if (combined.includes('6203') || combined.includes('6204') || combined.includes('6205')) {
     return '/bearings/imgg14.jpg';
   }
   if (combined.includes('pulley') || combined.includes('taper lock') || combined.includes('bush')) {
-    return '/banners/img4.jpg';
+    return '/bannerImages/jkFenner.webp';
   }
 
-  // 5. If current image is a valid remote image and NOT an unrelated unsplash stock photo
-  if (currentImage && !currentImage.includes('unsplash.com')) {
+  // 6. If current image is a valid remote image and NOT a broken stock hotlink
+  if (currentImage && !isExternalStockHotlink) {
     return currentImage;
   }
 
-  // 6. Fallback based on category/query
+  // 7. Fallback based on category/query
   if (catNorm.includes('bearing') || combined.includes('bearing')) {
     return '/bearings/imgg14.jpg';
   }
-  if (catNorm.includes('belt') || combined.includes('belt') || combined.includes('pix') || combined.includes('fenner')) {
+  if (catNorm.includes('belt') || combined.includes('belt')) {
     return '/belts/PIX C 70 Classical V-Belt.jpg';
   }
 

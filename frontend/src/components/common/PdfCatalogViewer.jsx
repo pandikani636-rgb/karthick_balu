@@ -682,6 +682,8 @@ export const PdfCatalogViewer = ({
       itemsToQuote = [
         {
           category: selectedProductForQuote.categoryName || selectedProductForQuote.brand || 'Industrial Parts',
+          brand: selectedProductForQuote.brand || '',
+          image: getProductImageUrl(selectedProductForQuote),
           partNumber: selectedProductForQuote.partNumber,
           name: selectedProductForQuote.name,
           description: selectedProductForQuote.name || selectedProductForQuote.partNumber,
@@ -703,6 +705,8 @@ export const PdfCatalogViewer = ({
       itemsToQuote = [
         {
           category: selectedProduct.categoryName || selectedProduct.brand || 'Industrial Parts',
+          brand: selectedProduct.brand || '',
+          image: getProductImageUrl(selectedProduct),
           partNumber: selectedProduct.partNumber,
           name: selectedProduct.name,
           description: selectedProduct.name || selectedProduct.partNumber,

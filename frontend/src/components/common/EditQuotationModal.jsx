@@ -77,6 +77,8 @@ export const EditQuotationModal = ({
             const desc = resolveCleanDescription(it);
             return {
               category: it.category || '',
+              brand: it.brand || '',
+              image: it.image || '',
               partNumber: it.partNumber || '',
               name: desc,
               description: desc,
@@ -145,6 +147,9 @@ export const EditQuotationModal = ({
 
       if (field === 'description') {
         item.name = value;
+      }
+      if (field === 'description' || field === 'partNumber') {
+        item.image = '';
       }
 
       if (field === 'mrp' || field === 'discountPercentage') {

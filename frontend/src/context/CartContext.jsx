@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { showToast } from '../utils/alerts';
 import { roundGstAmount } from '../utils/formatters';
+import { getProductImageUrl } from '../utils/productImages';
 
 const CartContext = createContext();
 
@@ -60,7 +61,7 @@ export const CartProvider = ({ children }) => {
           brand: product.brand || 'General',
           category: product.categoryName || product.category || 'Industrial Spares',
           section: product.section || '',
-          image: product.image || '/belts/pix-section-c.jpg',
+          image: getProductImageUrl(product),
           mrp,
           discountPercentage: disc,
           rate,

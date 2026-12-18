@@ -186,19 +186,24 @@ export const AdminInvoicesPage = () => {
   };
 
   // Send Email handler
-  const handleSendEmail = async (quotation) => {
+  const handleSendEmail = async (quotation, forcedMode = null) => {
     const targetEmail = quotation.email || prompt('Enter recipient email address:');
     if (!targetEmail) return;
 
+    const isInvoiceDoc = forcedMode
+      ? forcedMode === 'invoice'
+      : Boolean(quotation.invoiceGenerated);
+
     try {
-      showToast('Dispatching tax invoice PDF via email...');
+      showToast(`Dispatching ${isInvoiceDoc ? 'tax invoice' : 'quotation'} PDF via email...`);
       const res = await api.post(`/enquiries/${quotation._id}/send-email`, {
         recipientEmail: targetEmail,
+        isInvoice: isInvoiceDoc,
       });
       if (res.data?.success) {
         showSuccessAlert(
-          'Invoice Emailed!',
-          `Invoice document dispatched to ${targetEmail} from balumuniandassociates@gmail.com.`
+          isInvoiceDoc ? 'Invoice Emailed!' : 'Quotation Emailed!',
+          `${isInvoiceDoc ? 'Invoice' : 'Quotation'} document dispatched to ${targetEmail} from balumuniandassociates@gmail.com.`
         );
       }
     } catch (err) {
@@ -755,7 +760,7 @@ export const AdminInvoicesPage = () => {
                 mode={viewMode}
                 onClose={() => setViewingQuotation(null)}
                 onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
-                onSendEmail={() => handleSendEmail(viewingQuotation)}
+                onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}
                 onEdit={() => setEditingQuotation(viewingQuotation)}
               />
             )}

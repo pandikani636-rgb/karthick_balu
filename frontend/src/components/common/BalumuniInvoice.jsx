@@ -3,6 +3,7 @@ import { Printer, Download, FileText, Send, CheckCircle2, ShieldCheck, Mail, Pho
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { useSite } from '../../context/SiteContext';
 import { getAssetUrl } from '../../services/api';
+import { detectProductBrand, getProductImageUrl } from '../../utils/productImages';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import bmLogoAsset from '../../assets/bm-logo.png';
@@ -72,33 +73,73 @@ const numberToWords = (num) => {
 };
 
 /**
+ * Normalize image URL (handles spaces in local filenames without double-encoding)
+ */
+const normalizeImageSrc = (url) => {
+  if (!url) return '';
+  if (url.startsWith('data:') || url.startsWith('blob:')) return url;
+  try {
+    return encodeURI(decodeURI(url));
+  } catch {
+    return encodeURI(url);
+  }
+};
+
+/**
  * Utility to load an image URL as Base64 Data URL for jsPDF embedding
  */
 const loadImageBase64 = (url) => {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined' || !url) return resolve(null);
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.onload = () => {
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.naturalWidth || img.width;
-        canvas.height = img.naturalHeight || img.height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0);
-        resolve({
-          dataUrl: canvas.toDataURL('image/png'),
-          width: canvas.width,
-          height: canvas.height,
-        });
-      } catch (err) {
-        console.warn('Canvas export error:', err);
-        resolve(null);
-      }
+  const drawImgToPng = (img) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth || img.width;
+    canvas.height = img.naturalHeight || img.height;
+    if (!canvas.width || !canvas.height) return null;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return {
+      dataUrl: canvas.toDataURL('image/png'),
+      width: canvas.width,
+      height: canvas.height,
     };
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
+  };
+
+  const loadElement = (src, useCors) =>
+    new Promise((resolve) => {
+      const img = new Image();
+      if (useCors) img.crossOrigin = 'Anonymous';
+      img.onload = () => {
+        try {
+          resolve(drawImgToPng(img));
+        } catch (err) {
+          console.warn('Canvas export error:', err);
+          resolve(null);
+        }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+
+  return (async () => {
+    if (typeof window === 'undefined' || !url) return null;
+    const safeUrl = normalizeImageSrc(url);
+    const direct = await loadElement(safeUrl, true);
+    if (direct) return direct;
+
+    // Fallback via fetch -> blob URL for assets with spaces or CORS restrictions
+    try {
+      const resp = await fetch(safeUrl);
+      if (!resp.ok) return null;
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      try {
+        return await loadElement(objUrl, false);
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    } catch {
+      return null;
+    }
+  })();
 };
 
 /**
@@ -223,16 +264,43 @@ export const BalumuniInvoice = ({
   };
 
   // Standardize Items Table
+  const docBrandFallback =
+    doc.brand && !/all|multiple|industrial|manual|general/i.test(String(doc.brand))
+      ? String(doc.brand).trim()
+      : '';
+
   let items = [];
   if (Array.isArray(doc.items) && doc.items.length > 0) {
+    const singleItemDoc = doc.items.length === 1;
     items = doc.items.map((it) => {
       const qty = Number(it.quantity) || 1;
       const mrp = Number(it.mrp) || Number(it.unitPrice) || 0;
       const disc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
       const rate = it.rate !== undefined ? Number(it.rate) : Math.round(mrp * (1 - disc / 100));
       const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
+      const description = resolveItemDescription(it);
+      const itemTextBrand = detectProductBrand({
+        ...it,
+        name: description,
+        description,
+      });
+      const resolvedBrand =
+        it.brand ||
+        itemTextBrand ||
+        (singleItemDoc ? docBrandFallback : '') ||
+        '';
+      const imageUrl = getProductImageUrl({
+        ...it,
+        brand: resolvedBrand,
+        category: it.category || (singleItemDoc ? docBrandFallback : ''),
+        name: description,
+        description,
+      });
       return {
-        description: resolveItemDescription(it),
+        description,
+        partNumber: it.partNumber || '',
+        brand: resolvedBrand,
+        imageUrl,
         hsn: it.hsn || '8482',
         mrp,
         discountPercentage: disc,
@@ -245,9 +313,22 @@ export const BalumuniInvoice = ({
     const qty = Number(doc.quantity) || 1;
     const target = Number(doc.approvedPrice || doc.targetPrice) || 3900;
     const mrp = Math.round(target * 2);
+    const fallbackDesc = doc.partNumber
+      ? `${doc.brand ? doc.brand + ' - ' : ''}${doc.partNumber}`
+      : '22213 EAKD -MAKE -NTN';
+    const resolvedBrand = docBrandFallback || detectProductBrand(fallbackDesc);
+    const imageUrl = getProductImageUrl({
+      brand: resolvedBrand,
+      partNumber: doc.partNumber || '',
+      name: fallbackDesc,
+      description: fallbackDesc,
+    });
     items = [
       {
-        description: doc.partNumber ? `${doc.brand ? doc.brand + ' - ' : ''}${doc.partNumber}` : '22213 EAKD -MAKE -NTN',
+        description: fallbackDesc,
+        partNumber: doc.partNumber || '',
+        brand: resolvedBrand,
+        imageUrl,
         hsn: '8482',
         mrp: mrp > 0 ? mrp : 7800,
         discountPercentage: 50,
@@ -257,6 +338,51 @@ export const BalumuniInvoice = ({
       },
     ];
   }
+
+  // Build Product Images list (1-to-1 for <= 12 items; deduplicated by image for huge multi-page quotes)
+  const productImageEntries = (() => {
+    if (items.length <= 12) {
+      return items
+        .filter((it) => Boolean(it.imageUrl))
+        .map((it, idx) => {
+          const shortTarget = (it.partNumber || it.description || 'Product').trim();
+          const hasBrandInTarget =
+            it.brand && shortTarget.toLowerCase().includes(it.brand.toLowerCase());
+          const label = `#${idx + 1} ${
+            it.brand && !hasBrandInTarget ? `${it.brand} ${shortTarget}` : shortTarget
+          }`;
+          return {
+            imageUrl: it.imageUrl,
+            brand: it.brand || '',
+            label,
+          };
+        });
+    }
+    const grouped = new Map();
+    items.forEach((it, idx) => {
+      if (!it.imageUrl) return;
+      const key = it.imageUrl;
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          imageUrl: it.imageUrl,
+          brand: it.brand || '',
+          firstIdx: idx + 1,
+          sampleLabel: it.brand || it.partNumber || it.description || 'Product',
+          count: 1,
+        });
+      } else {
+        grouped.get(key).count += 1;
+      }
+    });
+    return Array.from(grouped.values()).map((entry) => ({
+      imageUrl: entry.imageUrl,
+      brand: entry.brand,
+      label:
+        entry.count > 1
+          ? `${entry.sampleLabel} (${entry.count} items)`
+          : `#${entry.firstIdx} ${entry.sampleLabel}`,
+    }));
+  })();
 
   const deliveryCharge = Number(doc.deliveryCharge) || 0;
   const subtotal = doc.subtotal || items.reduce((acc, it) => acc + (it.amount || 0), 0);
@@ -640,15 +766,68 @@ export const BalumuniInvoice = ({
     });
 
     let finalY = pdf.lastAutoTable.finalY || 155;
+    const pageHeight = pdf.internal.pageSize.getHeight(); // 297mm
 
-    // If many line items pushed near the bottom of page 1, cleanly move summary & footer to page 2
-    if (finalY > 195) {
+    // Preload footer banner, product images, and customer uploaded images in parallel
+    const imagePromiseCache = new Map();
+    const loadCachedImage = (url) => {
+      if (!url) return Promise.resolve(null);
+      const key = normalizeImageSrc(url);
+      if (!imagePromiseCache.has(key)) {
+        imagePromiseCache.set(key, loadImageBase64(key));
+      }
+      return imagePromiseCache.get(key);
+    };
+
+    const [bannerData, loadedProductImages, loadedCustomerImages] = await Promise.all([
+      loadCachedImage('/invoice-footer-banner.png'),
+      Promise.all(
+        productImageEntries.map(async (entry) => ({
+          ...entry,
+          imgData: await loadCachedImage(entry.imageUrl),
+        }))
+      ),
+      Promise.all(
+        customerImages
+          .map((img) => (typeof img === 'string' ? img : img?.url))
+          .filter(Boolean)
+          .map(async (rawUrl) => ({
+            url: rawUrl,
+            imgData: await loadCachedImage(getAssetUrl(rawUrl) || rawUrl),
+          }))
+      ),
+    ]);
+
+    const validProductImages = loadedProductImages.filter((entry) => entry.imgData?.dataUrl);
+    const validCustomerImages = loadedCustomerImages.filter((entry) => entry.imgData?.dataUrl);
+
+    const productCols = 4;
+    const productRowH = 18.5;
+    const productRows = validProductImages.length
+      ? Math.ceil(validProductImages.length / productCols)
+      : 0;
+    const productSectionH = productRows > 0 ? 5.5 + productRows * productRowH : 0;
+
+    const custCols = 5;
+    const custRowH = 15.5;
+    const custRows = validCustomerImages.length
+      ? Math.ceil(validCustomerImages.length / custCols)
+      : 0;
+    const custSectionH = custRows > 0 ? 5.5 + custRows * custRowH : 0;
+
+    const bannerSectionH = bannerData && bannerData.width && bannerData.height ? 22 : 0;
+    const leftContentH = 15 + bannerSectionH + productSectionH + custSectionH + 17;
+    const bottomH = Math.max(56, leftContentH);
+
+    // Ensure Totals & Amount in Words don't get cut off at page bottom
+    const totalsH = 17;
+    const wordsH = 7.5;
+    if (finalY + totalsH + wordsH + 4 > pageHeight - 10) {
       pdf.addPage();
       finalY = 12;
     }
 
     // 5. Totals Box (7/12 left tax summary | 5/12 right TOTAL + GRAND TOTAL)
-    const totalsH = 17;
     const taxColW = (docWidth * 7) / 12; // 110.83mm
     const totalColX = margin + taxColW; // 120.83mm
     const totalColW = docWidth - taxColW; // 79.17mm
@@ -693,7 +872,6 @@ export const BalumuniInvoice = ({
 
     // 6. Amount in Words Row (3/12 maroon label + 9/12 value)
     const wordsY = finalY + totalsH;
-    const wordsH = 7.5;
     const wordsLabelW = (docWidth * 3) / 12; // 47.5mm
     pdf.setFillColor(...maroonColor);
     pdf.rect(margin, wordsY, wordsLabelW, wordsH, 'FD');
@@ -711,91 +889,174 @@ export const BalumuniInvoice = ({
       maxWidth: docWidth - wordsLabelW - 6,
     });
 
-    // 7. Declaration, Official Partners/Delhivery Image (in space below Declaration) & Bank Details (50/50 split)
-    const bottomY = wordsY + wordsH;
-    const bottomH = 56;
+    // 7. Declaration, Official Partners/Delhivery Image, Product Images & Bank Details (50/50 split)
+    const noticeH = 5.5;
+    const tamilH = 9.5;
+    let bottomY = wordsY + wordsH;
+    if (bottomY + bottomH + noticeH + tamilH > pageHeight - 10) {
+      pdf.addPage();
+      bottomY = 12;
+    }
+
     pdf.setFillColor(255, 255, 255);
+    pdf.setDrawColor(...borderColor);
+    pdf.setLineWidth(0.35);
     pdf.rect(margin, bottomY, docWidth, bottomH, 'D');
     pdf.line(midX, bottomY, midX, bottomY + bottomH);
 
-    // Left: Declaration + Banner Image in the space below Declaration + Payment & Delhivery Card
+    // Left: Declaration + Banner Image + Product Images + Customer Images + Payment & Delhivery Card
+    let leftCursorY = bottomY + 4.5;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(15, 23, 42);
-    pdf.text('Declaration:', margin + 3, bottomY + 4.5);
+    pdf.text('Declaration:', margin + 3, leftCursorY);
+    leftCursorY += 4;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(6.5);
     pdf.setTextColor(71, 85, 105);
     pdf.text(
       `We declare that this ${titleText.toLowerCase()} shows the actual price of the goods described and that all particulars are true and correct.`,
       margin + 3,
-      bottomY + 8.5,
+      leftCursorY,
       { maxWidth: 88 }
     );
+    leftCursorY += 6.5;
+
+    const leftBoxW = midX - margin - 6;
 
     // Place official partners & fleet image directly in the space below Declaration
-    try {
-      const bannerData = await loadImageBase64('/invoice-footer-banner.png');
-      if (bannerData && bannerData.width && bannerData.height) {
-        const leftBoxW = midX - margin - 6;
-        const maxBannerH = 24;
-        const ratio = Math.min(leftBoxW / bannerData.width, maxBannerH / bannerData.height);
-        const bannerW = bannerData.width * ratio;
-        const bannerH = bannerData.height * ratio;
-        pdf.addImage(
-          bannerData.dataUrl,
-          'PNG',
-          margin + 3 + (leftBoxW - bannerW) / 2,
-          bottomY + 15.5 + (maxBannerH - bannerH) / 2,
-          bannerW,
-          bannerH
-        );
-      }
-    } catch (e) {
-      console.warn('Could not embed banner image in PDF:', e);
+    if (bannerData && bannerData.width && bannerData.height) {
+      const maxBannerH = 21;
+      const ratio = Math.min(leftBoxW / bannerData.width, maxBannerH / bannerData.height);
+      const bannerW = bannerData.width * ratio;
+      const bannerH = bannerData.height * ratio;
+      pdf.addImage(
+        bannerData.dataUrl,
+        'PNG',
+        margin + 3 + (leftBoxW - bannerW) / 2,
+        leftCursorY + (maxBannerH - bannerH) / 2,
+        bannerW,
+        bannerH
+      );
+      leftCursorY += maxBannerH + 1.5;
     }
 
+    // Product Images Grid (Brand & Product Matched)
+    if (validProductImages.length > 0) {
+      pdf.setDrawColor(226, 232, 240);
+      pdf.setLineWidth(0.25);
+      pdf.line(margin + 3, leftCursorY, midX - 3, leftCursorY);
+      leftCursorY += 3.5;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(6.2);
+      pdf.setTextColor(...navyBlue);
+      pdf.text('PRODUCT IMAGES:', margin + 3, leftCursorY);
+      leftCursorY += 1.8;
+
+      const cellGap = 2.2;
+      const cellW = (leftBoxW - cellGap * (productCols - 1)) / productCols;
+      const imgH = 11.5;
+
+      validProductImages.forEach((entry, idx) => {
+        const col = idx % productCols;
+        const row = Math.floor(idx / productCols);
+        const cx = margin + 3 + col * (cellW + cellGap);
+        const cy = leftCursorY + row * productRowH;
+
+        pdf.setFillColor(255, 255, 255);
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.2);
+        pdf.roundedRect(cx, cy, cellW, productRowH - 1.5, 1, 1, 'FD');
+
+        const { dataUrl, width, height } = entry.imgData;
+        const ratio = Math.min((cellW - 2) / width, (imgH - 1) / height);
+        const drawW = width * ratio;
+        const drawH = height * ratio;
+        pdf.addImage(
+          dataUrl,
+          'PNG',
+          cx + (cellW - drawW) / 2,
+          cy + 0.8 + (imgH - drawH) / 2,
+          drawW,
+          drawH
+        );
+
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(5);
+        pdf.setTextColor(51, 65, 85);
+        const rawLabel = String(entry.label || '').toUpperCase();
+        const fittedLabel =
+          rawLabel.length > 16 ? `${rawLabel.slice(0, 15)}…` : rawLabel;
+        pdf.text(fittedLabel, cx + cellW / 2, cy + imgH + 3.2, {
+          align: 'center',
+          maxWidth: cellW - 1.5,
+        });
+      });
+
+      leftCursorY += productRows * productRowH + 1;
+    }
+
+    // Customer Uploaded Images Grid if present
+    if (validCustomerImages.length > 0) {
+      pdf.setDrawColor(226, 232, 240);
+      pdf.setLineWidth(0.25);
+      pdf.line(margin + 3, leftCursorY, midX - 3, leftCursorY);
+      leftCursorY += 3.5;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(6.2);
+      pdf.setTextColor(...navyBlue);
+      pdf.text('CUSTOMER UPLOADED PART IMAGES:', margin + 3, leftCursorY);
+      leftCursorY += 1.8;
+
+      const custGap = 2;
+      const thumbSize = 13.5;
+      validCustomerImages.forEach((entry, idx) => {
+        const col = idx % custCols;
+        const row = Math.floor(idx / custCols);
+        const cx = margin + 3 + col * (thumbSize + custGap);
+        const cy = leftCursorY + row * custRowH;
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.2);
+        pdf.roundedRect(cx, cy, thumbSize, thumbSize, 1, 1, 'D');
+        const { dataUrl, width, height } = entry.imgData;
+        const ratio = Math.min((thumbSize - 1) / width, (thumbSize - 1) / height);
+        const drawW = width * ratio;
+        const drawH = height * ratio;
+        pdf.addImage(
+          dataUrl,
+          'PNG',
+          cx + (thumbSize - drawW) / 2,
+          cy + (thumbSize - drawH) / 2,
+          drawW,
+          drawH
+        );
+      });
+    }
+
+    const paymentY = bottomY + bottomH - 15.8;
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(6.5);
     pdf.setTextColor(100, 116, 139);
-    pdf.text('PAYMENT:', margin + 3, bottomY + 43.2);
+    pdf.text('PAYMENT:', margin + 3, paymentY + 3);
     pdf.setFillColor(219, 234, 254);
-    pdf.roundedRect(margin + 17, bottomY + 40.2, 38, 4.2, 1, 1, 'F');
+    pdf.roundedRect(margin + 17, paymentY, 38, 4.2, 1, 1, 'F');
     pdf.setTextColor(30, 58, 138);
-    pdf.text('Bank RTGS / NEFT / UPI', margin + 18.5, bottomY + 43.2);
+    pdf.text('Bank RTGS / NEFT / UPI', margin + 18.5, paymentY + 3);
 
     // Dark Delhivery Box matching Soft Copy
+    const delhiveryY = bottomY + bottomH - 10.2;
     pdf.setFillColor(15, 23, 42);
-    pdf.roundedRect(margin + 3, bottomY + 45.8, midX - margin - 6, 8.8, 1.5, 1.5, 'F');
+    pdf.roundedRect(margin + 3, delhiveryY, leftBoxW, 8.8, 1.5, 1.5, 'F');
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(7.5);
     pdf.setTextColor(251, 191, 36);
-    pdf.text('DELHIVERY', margin + 6, bottomY + 49.8);
+    pdf.text('DELHIVERY', margin + 6, delhiveryY + 4);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(6);
     pdf.setTextColor(203, 213, 225);
-    pdf.text('Express Pan-India Logistics', margin + 6, bottomY + 53.2);
+    pdf.text('Express Pan-India Logistics', margin + 6, delhiveryY + 7.4);
 
     // Right: Signatory & Bank Details
-    const sigBoxH = 18;
-    pdf.line(midX, bottomY + sigBoxH, margin + docWidth, bottomY + sigBoxH);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8);
-    pdf.setTextColor(...navyBlue);
-    pdf.text('FOR BALUMUNI & ASSOCIATES', midX + docWidth / 4, bottomY + 5.5, { align: 'center' });
-    pdf.setFontSize(7);
-    pdf.setTextColor(51, 65, 85);
-    pdf.text('(Authorised Signatory)', midX + docWidth / 4, bottomY + 15, { align: 'center' });
-
-    // Bank Account Details Table
-    const bankHeaderH = 6;
-    pdf.setFillColor(226, 232, 240);
-    pdf.rect(midX, bottomY + sigBoxH, docWidth / 2, bankHeaderH, 'FD');
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(7.2);
-    pdf.setTextColor(...navyBlue);
-    pdf.text('Bank Account Details', midX + 2.5, bottomY + sigBoxH + 4.1);
-
     const bankRows = [
       ['Bank Name:', 'Federal bank'],
       ['Name:', 'Balumuni And'],
@@ -803,7 +1064,28 @@ export const BalumuniInvoice = ({
       ['IFS Code:', 'FDRL0002557'],
       ['Branch:', 'Srivilliputhur'],
     ];
-    const bankRowH = (bottomH - sigBoxH - bankHeaderH) / bankRows.length; // 6.4mm
+    const bankHeaderH = 6;
+    const bankRowH = 6.4;
+    const sigBoxH = bottomH - bankHeaderH - bankRows.length * bankRowH;
+    pdf.setDrawColor(...borderColor);
+    pdf.setLineWidth(0.35);
+    pdf.line(midX, bottomY + sigBoxH, margin + docWidth, bottomY + sigBoxH);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8);
+    pdf.setTextColor(...navyBlue);
+    pdf.text('FOR BALUMUNI & ASSOCIATES', midX + docWidth / 4, bottomY + 5.5, { align: 'center' });
+    pdf.setFontSize(7);
+    pdf.setTextColor(51, 65, 85);
+    pdf.text('(Authorised Signatory)', midX + docWidth / 4, bottomY + sigBoxH - 3, { align: 'center' });
+
+    // Bank Account Details Table
+    pdf.setFillColor(226, 232, 240);
+    pdf.rect(midX, bottomY + sigBoxH, docWidth / 2, bankHeaderH, 'FD');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.2);
+    pdf.setTextColor(...navyBlue);
+    pdf.text('Bank Account Details', midX + 2.5, bottomY + sigBoxH + 4.1);
+
     bankRows.forEach(([label, val], idx) => {
       const ry = bottomY + sigBoxH + bankHeaderH + idx * bankRowH;
       pdf.setFillColor(248, 250, 252);
@@ -819,7 +1101,6 @@ export const BalumuniInvoice = ({
 
     // 8. Computer Generated Notice
     const noticeY = bottomY + bottomH;
-    const noticeH = 5.5;
     pdf.setFillColor(255, 255, 255);
     pdf.rect(margin, noticeY, docWidth, noticeH, 'D');
     pdf.setFont('helvetica', 'normal');
@@ -829,7 +1110,6 @@ export const BalumuniInvoice = ({
 
     // 9. Tamil Tagline Banner — Final row at the bottom (nothing shown below this)
     const tamilY = noticeY + noticeH;
-    const tamilH = 9.5;
     pdf.setFillColor(255, 251, 235);
     pdf.rect(margin, tamilY, docWidth, tamilH, 'FD');
     const tamilImg = renderTextImage({
@@ -1190,6 +1470,34 @@ export const BalumuniInvoice = ({
               />
             </div>
 
+            {/* Product Images Gallery (Matched by Brand & Product) */}
+            {productImageEntries.length > 0 && (
+              <div className="pt-2 border-t border-slate-200">
+                <span className="text-[10px] font-bold text-navy uppercase block mb-1">
+                  Product Images:
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {productImageEntries.map((entry, i) => (
+                    <div
+                      key={i}
+                      className="rounded-lg border border-slate-300 bg-white p-1 flex flex-col items-center text-center overflow-hidden"
+                    >
+                      <div className="w-full h-12 flex items-center justify-center overflow-hidden">
+                        <img
+                          src={normalizeImageSrc(entry.imageUrl)}
+                          alt={entry.label}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                      <span className="text-[8px] font-bold text-slate-700 uppercase leading-tight truncate w-full mt-0.5">
+                        {entry.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Customer Uploaded Images Gallery if present (Req 5 & 8) */}
             {customerImages.length > 0 && (
               <div className="pt-2 border-t border-slate-200">
@@ -1197,17 +1505,20 @@ export const BalumuniInvoice = ({
                   Customer Uploaded Part Images:
                 </span>
                 <div className="flex items-center gap-2 overflow-x-auto py-1">
-                  {customerImages.map((img, i) => (
-                    <a
-                      key={i}
-                      href={img.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="w-14 h-14 rounded-lg border border-slate-300 overflow-hidden shrink-0 group relative bg-slate-100"
-                    >
-                      <img src={img.url} alt="Part" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                    </a>
-                  ))}
+                  {customerImages.map((img, i) => {
+                    const custUrl = getAssetUrl(typeof img === 'string' ? img : img?.url) || '';
+                    return (
+                      <a
+                        key={i}
+                        href={custUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-14 h-14 rounded-lg border border-slate-300 overflow-hidden shrink-0 group relative bg-slate-100"
+                      >
+                        <img src={custUrl} alt="Part" className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}
