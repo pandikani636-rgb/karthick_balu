@@ -65,6 +65,8 @@ export const submitEnquiry = async (req, res, next) => {
         const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
         return {
           category: it.category || brand || '',
+          brand: it.brand || brand || '',
+          image: it.image || '',
           partNumber: it.partNumber || partNumber || '',
           name: it.name || it.partNumber || '',
           description: it.description || it.name || it.partNumber || '',
@@ -82,6 +84,8 @@ export const submitEnquiry = async (req, res, next) => {
       quotationItems = [
         {
           category: brand || 'Industrial Spares',
+          brand: brand || '',
+          image: '',
           partNumber: partNumber,
           name: partNumber,
           description: `${brand ? brand + ' - ' : ''}${partNumber}`,
@@ -261,7 +265,7 @@ export const approveQuotation = async (req, res, next) => {
     if (replyMessage) enquiry.replyMessage = replyMessage;
     enquiry.approvedAt = new Date();
     const quotationPdf = ['rfq', 'bulk_order'].includes(enquiry.enquiryType)
-      ? await generateQuotationPdf(enquiry)
+      ? await generateQuotationPdf(enquiry, { mode: 'quotation' })
       : null;
     await enquiry.save();
 
@@ -512,6 +516,8 @@ export const adminCreateQuotation = async (req, res, next) => {
       const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
       return {
         category: it.category || 'Industrial Bearings',
+        brand: it.brand || '',
+        image: it.image || '',
         partNumber: it.partNumber || 'PART-001',
         name: it.name || it.partNumber || 'Industrial Part',
         description: it.description || `${it.category || ''} ${it.partNumber || ''}`.trim(),
@@ -626,6 +632,8 @@ export const adminCreateManualInvoice = async (req, res, next) => {
       const amount = Math.round(quantity * rate * 100) / 100;
       return {
         category: String(item.category || 'Manual Invoice'),
+        brand: String(item.brand || ''),
+        image: String(item.image || ''),
         partNumber: String(item.partNumber || ''),
         name: description,
         description,
@@ -778,6 +786,8 @@ export const updateQuotation = async (req, res, next) => {
         const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
         return {
           category: it.category || '',
+          brand: it.brand || '',
+          image: it.image || '',
           partNumber: it.partNumber || '',
           name: it.name || it.description || it.partNumber || '',
           description: it.description || it.name || `${it.category || ''} ${it.partNumber || ''}`.trim(),
@@ -884,17 +894,17 @@ export const sendQuotationEmail = async (req, res, next) => {
       : `ENQ No: ${enquiry.quotationNumber || 'N/A'}`;
 
     const attachments = [];
-    if (pdfBase64 || !isInvoice) {
-      // Decode base64 PDF
-      const pdfBuffer = pdfBase64
-        ? Buffer.from(pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, ''), 'base64')
-        : await generateQuotationPdf(enquiry);
-      attachments.push({
-        filename: `${docType.replace(/\s+/g, '_')}_${(enquiry.quotationNumber || 'Doc').replace(/\//g, '-')}.pdf`,
-        content: pdfBuffer,
-        contentType: 'application/pdf',
-      });
-    }
+    const pdfBuffer = pdfBase64
+      ? Buffer.from(pdfBase64.replace(/^data:application\/pdf(?:;[^,]*)?;base64,/i, ''), 'base64')
+      : await generateQuotationPdf(enquiry, { mode: isInvoice ? 'invoice' : 'quotation' });
+    const attachmentNum = isInvoice
+      ? (enquiry.invoiceNumber || enquiry.quotationNumber || 'Doc')
+      : (enquiry.quotationNumber || 'Doc');
+    attachments.push({
+      filename: `${docType.replace(/\s+/g, '_')}_${String(attachmentNum).replace(/\//g, '-')}.pdf`,
+      content: pdfBuffer,
+      contentType: 'application/pdf',
+    });
 
     const subject = customSubject || `Official ${docType} ${docNumber} - Balumuni and Associates`;
     const htmlBody = `

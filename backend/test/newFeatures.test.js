@@ -4,6 +4,7 @@ import { DEFAULT_SCRAP_ITEMS } from '../src/controllers/scrapPriceController.js'
 import { DEFAULT_ADVERTISEMENT } from '../src/controllers/advertisementController.js';
 import { calculateEstimatedPremium } from '../src/controllers/labourInsuranceController.js';
 import { generateQuotationPdf } from '../src/services/quotationPdfService.js';
+import { getProductImageUrl, detectProductBrand } from '../src/utils/productImages.js';
 
 describe('New Platform Requirements & Features', () => {
   describe('Quotation PDF generation', () => {
@@ -22,6 +23,64 @@ describe('New Platform Requirements & Features', () => {
 
       assert.strictEqual(quotationPdf.subarray(0, 5).toString(), '%PDF-');
       assert.ok(quotationPdf.length < 1024 * 1024);
+    });
+
+    it('matches brand names accurately to their corresponding product images', () => {
+      assert.strictEqual(detectProductBrand({ description: 'NBC 6405ZZ' }), 'NBC');
+      assert.strictEqual(getProductImageUrl({ description: 'NBC 6405ZZ' }), '/bearings/img10.jpg');
+      assert.strictEqual(
+        getProductImageUrl({ brand: 'NBC', description: 'NBC 6205', image: '/belts/pix-section-c.jpg' }),
+        '/bearings/img10.jpg'
+      );
+
+      assert.strictEqual(detectProductBrand({ description: 'Fenner Pulley 200 X 3C' }), 'JK Fenner');
+      assert.strictEqual(
+        getProductImageUrl({ description: 'Fenner Pulley 200 X 3C', image: '/belts/pix-section-c.jpg' }),
+        '/bannerImages/jkFenner.webp'
+      );
+      assert.strictEqual(
+        getProductImageUrl({ description: 'Fenner C 70 Classical V-Belt' }),
+        '/belts/Fenner C 70 Classical V-Belt.jpg'
+      );
+
+      assert.strictEqual(detectProductBrand({ description: 'PIX SPC 2360' }), 'PIX');
+      assert.strictEqual(
+        getProductImageUrl({ description: 'PIX SPC 2360' }),
+        '/belts/PIX SPC 2360 Wedge Belt.jpg'
+      );
+    });
+
+    it('embeds product images and renders matching Quotation and Invoice PDFs', async () => {
+      const sampleDoc = {
+        quotationNumber: 'QT-1-12-26',
+        invoiceNumber: 'INV-1-12-26',
+        invoiceGenerated: true,
+        name: 'Test Customer',
+        companyName: 'Test Mill',
+        email: 'test@example.com',
+        phone: '+91 9876543210',
+        deliveryLocation: 'Srivilliputtur',
+        items: [
+          { partNumber: '6405ZZ', description: 'NBC 6405ZZ Bearing', quantity: 2, mrp: 1000, discountPercentage: 48, rate: 520, amount: 1040 },
+          { partNumber: '200 X 3C', description: 'Fenner Taper Lock Pulley 200 X 3C', quantity: 1, mrp: 3450, discountPercentage: 25, rate: 2588, amount: 2588 },
+          { partNumber: 'SPC 2360', description: 'PIX SPC 2360 Wedge Belt', quantity: 3, mrp: 1850, discountPercentage: 48, rate: 962, amount: 2886 },
+        ],
+      };
+
+      const [quotePdf, invPdf] = await Promise.all([
+        generateQuotationPdf(sampleDoc, { mode: 'quotation' }),
+        generateQuotationPdf(sampleDoc, { mode: 'invoice' }),
+      ]);
+
+      assert.strictEqual(quotePdf.subarray(0, 5).toString(), '%PDF-');
+      assert.strictEqual(invPdf.subarray(0, 5).toString(), '%PDF-');
+      assert.ok(quotePdf.includes('/Subtype /Image'), 'Quotation PDF should embed images');
+      assert.ok(invPdf.includes('/Subtype /Image'), 'Invoice PDF should embed images');
+      // 3 distinct product images + logo + banner + Tamil tagline => at least 5 embedded images
+      const quoteImgCount = (quotePdf.toString('latin1').match(/\/Subtype \/Image/g) || []).length;
+      const invImgCount = (invPdf.toString('latin1').match(/\/Subtype \/Image/g) || []).length;
+      assert.ok(quoteImgCount >= 5, `Expected >= 5 embedded images in Quotation PDF, got ${quoteImgCount}`);
+      assert.ok(invImgCount >= 5, `Expected >= 5 embedded images in Invoice PDF, got ${invImgCount}`);
     });
   });
 

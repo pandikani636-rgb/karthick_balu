@@ -121,6 +121,8 @@ const contactEnquirySchema = new mongoose.Schema(
     items: [
       {
         category: { type: String, default: '' },
+        brand: { type: String, default: '' },
+        image: { type: String, default: '' },
         partNumber: { type: String, default: '' },
         name: { type: String, default: '' },
         description: { type: String, default: '' },
