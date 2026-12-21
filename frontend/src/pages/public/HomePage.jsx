@@ -1322,57 +1322,6 @@ export const HomePage = () => {
         </div>
       </section>
 
-      {/* 5. Admin-Added Specific Products With Images */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <ScrollReveal variant="up">
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8">
-          <div>
-            <span className="text-xs font-bold text-primary uppercase tracking-widest">
-              Featured Products
-            </span>
-            <h2 className="text-2xl sm:text-3xl font-black text-navy mt-1">
-              Industrial Components &amp; Transmission
-            </h2>
-          </div>
-          <Link
-            to="/services"
-            className="text-xs font-bold text-primary hover:text-primary-dark mt-2 md:mt-0 flex items-center gap-1"
-          >
-            Browse Full Catalog <ChevronRight className="w-4 h-4" />
-          </Link>
-        </div>
-        </ScrollReveal>
-
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3].map((n) => (
-              <CardSkeleton key={n} />
-            ))}
-          </div>
-        ) : (() => {
-          const specificProducts = featuredServices.filter((s) => s.isFeatured);
-          const displayProducts = specificProducts.length > 0 ? specificProducts : featuredServices.slice(0, 6);
-
-          if (displayProducts.length === 0) {
-            return (
-              <div className="bg-white/90 backdrop-blur-md rounded-3xl p-10 border border-slate-200 text-center text-xs text-slate-500">
-                No featured products added from Admin yet.
-              </div>
-            );
-          }
-
-          return (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {displayProducts.map((service, idx) => (
-                <ScrollReveal key={service._id} delay={(idx % 3) * 70} variant="up" className="h-full">
-                  <ServiceCard service={service} />
-                </ScrollReveal>
-              ))}
-            </div>
-          );
-        })()}
-      </section>
-
       {/* 6. Featured Industrial Products & Category Explorer (With Search & Freeze Effect Container) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <ScrollReveal variant="up">

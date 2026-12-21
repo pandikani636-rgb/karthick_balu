@@ -74,13 +74,62 @@ export const Navbar = () => {
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
-  const [activeCatalogGroup, setActiveCatalogGroup] = useState(null);
+  const [openCatalogGroups, setOpenCatalogGroups] = useState([]);
   const [mobileCatalogGroup, setMobileCatalogGroup] = useState(null);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
   const categoryDropdownRef = useRef(null);
   const userDropdownRef = useRef(null);
+  const dropdownCloseTimerRef = useRef(null);
+  const lastHoverOpenRef = useRef({ id: null, time: 0 });
+
+  const clearDropdownCloseTimer = () => {
+    if (dropdownCloseTimerRef.current) {
+      clearTimeout(dropdownCloseTimerRef.current);
+      dropdownCloseTimerRef.current = null;
+    }
+  };
+
+  const closeCategoryDropdown = () => {
+    clearDropdownCloseTimer();
+    setIsCategoryDropdownOpen(false);
+    setOpenCatalogGroups([]);
+  };
+
+  const handleCategoryMouseEnter = () => {
+    clearDropdownCloseTimer();
+    setIsCategoryDropdownOpen(true);
+  };
+
+  const handleCategoryMouseLeave = () => {
+    clearDropdownCloseTimer();
+    dropdownCloseTimerRef.current = setTimeout(() => {
+      setIsCategoryDropdownOpen(false);
+      setOpenCatalogGroups([]);
+    }, 180);
+  };
+
+  const handleCatalogGroupHover = (groupId) => {
+    setOpenCatalogGroups((prev) => {
+      if (prev.includes(groupId)) return prev;
+      lastHoverOpenRef.current = { id: groupId, time: Date.now() };
+      return [...prev, groupId];
+    });
+  };
+
+  const handleCatalogGroupClick = (groupId) => {
+    if (
+      lastHoverOpenRef.current.id === groupId &&
+      Date.now() - lastHoverOpenRef.current.time < 350
+    ) {
+      lastHoverOpenRef.current = { id: null, time: 0 };
+      return;
+    }
+    setOpenCatalogGroups((prev) =>
+      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId]
+    );
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -88,13 +137,16 @@ export const Navbar = () => {
     };
     handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      clearDropdownCloseTimer();
+    };
   }, []);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target)) {
-        setIsCategoryDropdownOpen(false);
+        closeCategoryDropdown();
       }
       if (userDropdownRef.current && !userDropdownRef.current.contains(event.target)) {
         setIsUserDropdownOpen(false);
@@ -297,7 +349,7 @@ export const Navbar = () => {
                   type="button"
                   onClick={() => {
                     setIsMobileMenuOpen(false);
-                    setIsCategoryDropdownOpen(false);
+                    closeCategoryDropdown();
                     const footerEl = document.getElementById('footer') || document.querySelector('footer');
                     if (footerEl) footerEl.scrollIntoView({ behavior: 'smooth' });
                   }}
@@ -310,11 +362,8 @@ export const Navbar = () => {
                 <div
                   ref={categoryDropdownRef}
                   className="relative shrink-0 whitespace-nowrap"
-                  onMouseEnter={() => setIsCategoryDropdownOpen(true)}
-                  onMouseLeave={() => {
-                    setIsCategoryDropdownOpen(false);
-                    setActiveCatalogGroup(null);
-                  }}
+                  onMouseEnter={handleCategoryMouseEnter}
+                  onMouseLeave={handleCategoryMouseLeave}
                 >
                   <div className="flex items-center">
                     <NavLink to="/services" className={navLinkClass}>
@@ -325,7 +374,11 @@ export const Navbar = () => {
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        setIsCategoryDropdownOpen((prev) => !prev);
+                        clearDropdownCloseTimer();
+                        setIsCategoryDropdownOpen((prev) => {
+                          if (prev) setOpenCatalogGroups([]);
+                          return !prev;
+                        });
                       }}
                       className="p-1 text-slate-500 hover:text-primary rounded-lg ml-0.5 cursor-pointer"
                       aria-expanded={isCategoryDropdownOpen}
@@ -341,81 +394,74 @@ export const Navbar = () => {
 
                   {isCategoryDropdownOpen && (
                     <div
-                      className="absolute top-full left-0 mt-1.5 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 z-50 animate-fadeIn whitespace-normal"
+                      className="absolute top-full left-0 pt-1.5 w-64 z-50"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="space-y-1">
-                        {CATALOG_DROPDOWN_ITEMS.map((item) => {
-                          if (item.to) {
+                      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 animate-fadeIn whitespace-normal max-h-[min(70vh,calc(100vh-10rem))] overflow-y-auto overscroll-contain">
+                        <div className="space-y-1">
+                          {CATALOG_DROPDOWN_ITEMS.map((item) => {
+                            if (item.to) {
+                              return (
+                                <Link
+                                  key={item.id}
+                                  to={item.to}
+                                  onClick={closeCategoryDropdown}
+                                  className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:text-primary hover:bg-blue-50 rounded-xl transition-colors"
+                                >
+                                  <span className="flex items-center gap-2.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                                    <span>{item.label}</span>
+                                  </span>
+                                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                </Link>
+                              );
+                            }
+
+                            const isGroupOpen = openCatalogGroups.includes(item.id);
                             return (
-                              <Link
+                              <div
                                 key={item.id}
-                                to={item.to}
-                                onClick={() => {
-                                  setIsCategoryDropdownOpen(false);
-                                  setActiveCatalogGroup(null);
-                                }}
-                                onMouseEnter={() => setActiveCatalogGroup(null)}
-                                className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:text-primary hover:bg-blue-50 rounded-xl transition-colors"
+                                onMouseEnter={() => handleCatalogGroupHover(item.id)}
+                                className="rounded-xl overflow-hidden"
                               >
-                                <span className="flex items-center gap-2.5">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
-                                  <span>{item.label}</span>
-                                </span>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                              </Link>
-                            );
-                          }
-
-                          const isGroupOpen = activeCatalogGroup === item.id;
-                          return (
-                            <div
-                              key={item.id}
-                              onMouseEnter={() => setActiveCatalogGroup(item.id)}
-                              className="rounded-xl overflow-hidden"
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setActiveCatalogGroup((prev) => (prev === item.id ? null : item.id))
-                                }
-                                className={`flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
-                                  isGroupOpen
-                                    ? 'bg-blue-50 text-primary'
-                                    : 'text-slate-800 hover:text-primary hover:bg-slate-50'
-                                }`}
-                              >
-                                <span className="flex items-center gap-2.5">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
-                                  <span>{item.label}</span>
-                                </span>
-                                <ChevronDown
-                                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                    isGroupOpen ? 'rotate-180 text-primary' : 'text-slate-400'
+                                <button
+                                  type="button"
+                                  onClick={() => handleCatalogGroupClick(item.id)}
+                                  className={`flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-bold rounded-xl transition-colors cursor-pointer ${
+                                    isGroupOpen
+                                      ? 'bg-blue-50 text-primary'
+                                      : 'text-slate-800 hover:text-primary hover:bg-slate-50'
                                   }`}
-                                />
-                              </button>
+                                >
+                                  <span className="flex items-center gap-2.5">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
+                                    <span>{item.label}</span>
+                                  </span>
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                      isGroupOpen ? 'rotate-180 text-primary' : 'text-slate-400'
+                                    }`}
+                                  />
+                                </button>
 
-                              {isGroupOpen && (
-                                <div className="mt-1 mb-1.5 ml-4 pl-3 border-l-2 border-blue-200 space-y-0.5">
-                                  {item.choices.map((choice) => (
-                                    <Link
-                                      key={choice.label}
-                                      to={choice.to}
-                                      onClick={() => {
-                                        setIsCategoryDropdownOpen(false);
-                                        setActiveCatalogGroup(null);
-                                      }}
-                                      className="block px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-primary hover:bg-blue-50/70 rounded-lg transition-colors"
-                                    >
-                                      {choice.label}
-                                    </Link>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                                {isGroupOpen && (
+                                  <div className="mt-1 mb-1.5 ml-4 pl-3 border-l-2 border-blue-200 space-y-0.5">
+                                    {item.choices.map((choice) => (
+                                      <Link
+                                        key={choice.label}
+                                        to={choice.to}
+                                        onClick={closeCategoryDropdown}
+                                        className="block px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-primary hover:bg-blue-50/70 rounded-lg transition-colors"
+                                      >
+                                        {choice.label}
+                                      </Link>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -439,7 +485,7 @@ export const Navbar = () => {
                   type="button"
                   onClick={() => {
                     setIsMobileMenuOpen(false);
-                    setIsCategoryDropdownOpen(false);
+                    closeCategoryDropdown();
                     const footerEl = document.getElementById('footer') || document.querySelector('footer');
                     if (footerEl) footerEl.scrollIntoView({ behavior: 'smooth' });
                   }}
