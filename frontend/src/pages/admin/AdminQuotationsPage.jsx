@@ -687,7 +687,7 @@ export const AdminQuotationsPage = () => {
           </div>
           <h2 className="text-xl font-black text-navy uppercase tracking-wide mt-1 flex items-center gap-2">
             <FileSpreadsheet className="w-5 h-5 text-primary" />
-            <span>ENQUIRY MANAGEMENT &amp; QUOTATIONS</span>
+            <span>QUOTATION</span>
           </h2>
           <p className="text-xs text-secondaryText mt-1">
             Review submitted enquiries, approve to automatically generate quotations and send email notifications, edit details, and generate invoices.

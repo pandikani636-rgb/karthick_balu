@@ -92,7 +92,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
     },
     {
       id: 'enquiry_management',
-      label: 'Enquiry Management',
+      label: 'Quotation',
       to: '/admin/quotations',
       icon: ClipboardList,
     },
