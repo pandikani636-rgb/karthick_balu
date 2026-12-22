@@ -36,6 +36,7 @@ import scrapPriceRoutes from './routes/scrapPriceRoutes.js';
 import advertisementRoutes from './routes/advertisementRoutes.js';
 import labourInsuranceRoutes from './routes/labourInsuranceRoutes.js';
 import gearBusinessPageRoutes from './routes/gearBusinessPageRoutes.js';
+import motorRoutes from './routes/motorRoutes.js';
 import { seedDatabase } from './seed/seed.js';
 import { connectDB } from './config/db.js';
 
@@ -151,6 +152,7 @@ app.use('/api/v1/scrap-prices', scrapPriceRoutes);
 app.use('/api/v1/advertisements', advertisementRoutes);
 app.use('/api/v1/labour-insurance', labourInsuranceRoutes);
 app.use('/api/v1/business-pages', gearBusinessPageRoutes);
+app.use('/api/v1/motors', motorRoutes);
 
 // Root endpoint
 app.get('/', (req, res) => {

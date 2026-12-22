@@ -51,12 +51,7 @@ const CATALOG_DROPDOWN_ITEMS = [
   {
     id: 'motors',
     label: 'Motors',
-    choices: [
-      { label: 'Siemens', to: '/services?brand=Siemens' },
-      { label: 'Crompton', to: '/services?brand=Crompton' },
-      { label: 'ABB', to: '/services?brand=ABB' },
-      { label: 'BBL (Bharat Bijlee)', to: '/services?brand=Bharat%20Bijlee' },
-    ],
+    to: '/motors',
   },
   {
     id: 'gearbox',

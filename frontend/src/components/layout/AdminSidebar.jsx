@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -28,6 +29,7 @@ import {
   Receipt,
   Percent,
   ClipboardList,
+  Cog,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
@@ -162,6 +164,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
     {
       groupTitle: 'Purchases, Orders & Catalogs',
       items: [
+        { label: 'Motor', to: '/admin/motors', icon: Cog },
         { label: 'Purchase Management', to: '/admin/purchase-management', icon: Package },
         { label: 'Invoice Purchase', to: '/admin/purchases', icon: ShoppingBag },
         { label: t('admin_orders') || 'Orders & Bookings', to: '/admin/bookings', icon: CalendarCheck },
@@ -361,64 +364,71 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
         ))}
       </div>
 
-      {/* Horizontal Side Flyout Popup Submenu (Desktop Hover — no extra heading) */}
-      {activeFlyoutItem && (
-        <div
-          onMouseEnter={clearCloseTimer}
-          onMouseLeave={scheduleCloseFlyout}
-          style={{ top: `${flyoutTop}px` }}
-          className={`hidden md:block fixed z-[120] pl-2 ${
-            isCollapsed ? 'left-20' : 'left-64'
-          }`}
-        >
-          <div className="w-60 rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-2 space-y-1 animate-fadeIn">
-            {activeFlyoutItem.children.map((child) => {
-              const isChildActive = location.pathname === child.to;
-              return (
-                <Link
-                  key={child.to}
-                  to={child.to}
-                  onClick={() => {
-                    setHoveredMenuId(null);
-                    hideIconTooltip();
-                    if (onCloseMobile) onCloseMobile();
-                  }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                    isChildActive
-                      ? 'bg-blue-600 text-white font-bold'
-                      : 'text-slate-200 hover:bg-slate-800 hover:text-amber-300'
-                  }`}
-                >
-                  <span>{child.label}</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Horizontal Side Flyout Popup Submenu (Portaled to document.body, no extra heading) */}
+      {activeFlyoutItem && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onMouseEnter={clearCloseTimer}
+            onMouseLeave={scheduleCloseFlyout}
+            style={{ top: `${flyoutTop}px` }}
+            className={`hidden md:block fixed z-[9990] pl-2 ${
+              isCollapsed ? 'left-20' : 'left-64'
+            }`}
+          >
+            <div className="w-60 rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-2 space-y-1 animate-fadeIn">
+              {activeFlyoutItem.children.map((child) => {
+                const isChildActive = location.pathname === child.to;
+                return (
+                  <Link
+                    key={child.to}
+                    to={child.to}
+                    onClick={() => {
+                      setHoveredMenuId(null);
+                      hideIconTooltip();
+                      if (onCloseMobile) onCloseMobile();
+                    }}
+                    className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                      isChildActive
+                        ? 'bg-blue-600 text-white font-bold'
+                        : 'text-slate-200 hover:bg-slate-800 hover:text-amber-300'
+                    }`}
+                  >
+                    <span>{child.label}</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </Link>
+                );
+              })}
+            </div>
+          </div>,
+          document.body
+        )}
 
-      {/* Smooth Animated Hover Label Outside Collapsed Sidebar */}
-      {isCollapsed && hoveredTooltip && !activeFlyoutItem && (
-        <div
-          style={{ top: `${hoveredTooltip.top}px` }}
-          className="hidden md:flex items-center fixed left-[86px] z-[130] pointer-events-none animate-sidebarTooltip"
-        >
-          <div className="w-2.5 h-2.5 bg-slate-900 border-l border-b border-amber-400/50 rotate-45 -mr-1.5 z-10" />
-          <div className="px-3.5 py-2 rounded-xl bg-slate-900 text-amber-300 font-bold text-xs shadow-2xl border border-amber-400/50 whitespace-nowrap tracking-wide">
-            {hoveredTooltip.label}
-          </div>
-        </div>
-      )}
+      {/* Smooth Animated Hover Label Outside Sidebar (Portaled to document.body so never clipped) */}
+      {isCollapsed && hoveredTooltip && !activeFlyoutItem && typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={{ top: `${hoveredTooltip.top}px`, left: '88px' }}
+            className="hidden md:flex items-center fixed z-[9999] pointer-events-none animate-sidebarTooltip"
+          >
+            <div className="w-2.5 h-2.5 bg-slate-900 border-l border-b border-amber-400/60 rotate-45 -mr-1.5 z-10" />
+            <div className="px-3.5 py-2 rounded-xl bg-slate-900 text-amber-300 font-bold text-xs shadow-2xl border border-amber-400/60 whitespace-nowrap tracking-wide">
+              {hoveredTooltip.label}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Footer Area: Public Link, Language Toggle, and Log Out - Fixed & Prominent */}
       <div className="p-3 border-t border-slate-800 bg-slate-950 shadow-xl space-y-2 shrink-0 sticky bottom-0 z-20">
         <button
           onClick={toggleLanguage}
+          onMouseEnter={(e) => {
+            if (isCollapsed) showIconTooltip(isTamil ? 'தமிழ் இடைமுகம்' : 'Tamil View', e);
+          }}
+          onMouseLeave={hideIconTooltip}
           className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold text-accent bg-slate-900 border border-slate-800 hover:bg-slate-850 hover:border-slate-700 transition-smooth ${
             isCollapsed ? 'justify-center px-0' : ''
           }`}
-          title="Toggle Tamil / English"
         >
           <div className="flex items-center gap-2.5">
             <Languages className="w-4 h-4 text-accent shrink-0" />
@@ -434,10 +444,13 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
         <Link
           to="/"
           target="_blank"
+          onMouseEnter={(e) => {
+            if (isCollapsed) showIconTooltip('View Storefront', e);
+          }}
+          onMouseLeave={hideIconTooltip}
           className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-850 border border-slate-800/80 transition-smooth ${
             isCollapsed ? 'justify-center px-0' : ''
           }`}
-          title={isCollapsed ? 'View Public Site' : undefined}
         >
           <ExternalLink className="w-4 h-4 text-accent shrink-0" />
           {!isCollapsed && <span>View Storefront</span>}
@@ -446,10 +459,13 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
         {/* High-Visibility Logout Button */}
         <button
           onClick={handleLogout}
+          onMouseEnter={(e) => {
+            if (isCollapsed) showIconTooltip('Log Out', e);
+          }}
+          onMouseLeave={hideIconTooltip}
           className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-black text-rose-200 bg-rose-950/80 hover:bg-rose-600 hover:text-white border border-rose-800/80 shadow-md transition-all duration-150 cursor-pointer ${
             isCollapsed ? 'justify-center px-0' : ''
           }`}
-          title="Sign Out of Admin Console"
         >
           <LogOut className="w-4 h-4 shrink-0 text-rose-400 group-hover:text-white" />
           {!isCollapsed && <span>Log Out</span>}

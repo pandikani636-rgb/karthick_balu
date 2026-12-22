@@ -77,11 +77,19 @@ export const ServicesPage = () => {
       setSelectedCategory('ALL');
       setSearch('');
     } else if (categoryParam) {
+      if (String(categoryParam).toLowerCase() === 'motors' || String(categoryParam).toLowerCase() === 'motor') {
+        navigate('/motors', { replace: true });
+        return;
+      }
       setSelectedCatalogId('');
       setSelectedBrand('ALL');
       const matchedCat = (categories || []).find(
         (c) => String(c._id) === String(categoryParam) || String(c.slug || '').toLowerCase() === String(categoryParam).toLowerCase()
       );
+      if (matchedCat && /motor/i.test(matchedCat.name || '')) {
+        navigate('/motors', { replace: true });
+        return;
+      }
       setSelectedCategory(matchedCat ? matchedCat.name : categoryParam);
       setSearch('');
     } else if (searchParam) {
