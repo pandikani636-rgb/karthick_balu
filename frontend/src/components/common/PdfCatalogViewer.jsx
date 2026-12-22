@@ -43,6 +43,27 @@ import {
   findBestMatchedProduct,
 } from '../../utils/officialBrandsData';
 
+const BRAND_ALIAS_GROUPS = [
+  ['crompton', 'cromton', 'crompton greaves', 'cg power', 'cg'],
+  ['shanthi', 'santhi', 'shanthi gears', 'santhi gears'],
+  ['vignesh', 'vignessh', 'vignesh gears', 'vignessh gears'],
+  ['bharat bijlee', 'bharath bijili', 'bbl'],
+  ['jk fenner', 'fenner'],
+];
+
+const matchesBrandWithAliases = (text, query) => {
+  const t = String(text || '').toLowerCase().trim();
+  const q = String(query || '').toLowerCase().trim();
+  if (!t || !q) return false;
+  if (t === q || t.includes(q) || (t.length >= 3 && q.includes(t))) return true;
+  for (const group of BRAND_ALIAS_GROUPS) {
+    if (group.some((a) => q === a || q.includes(a) || a.includes(q))) {
+      if (group.some((a) => t.includes(a))) return true;
+    }
+  }
+  return false;
+};
+
 const FALLBACK_IMAGE = 'https://cobrel.co.za/wp-content/uploads/2019/10/Classical-V-Belts-copy3.png';
 
 /**
@@ -224,13 +245,12 @@ export const PdfCatalogViewer = ({
     if (initialBrand !== undefined && initialBrand !== activeBrand) {
       setActiveBrand(initialBrand);
       if (initialBrand && initialBrand !== 'ALL') {
-        const q = initialBrand.toLowerCase().trim();
-        const matched = availableCatalogs.find((c) => {
-          const b = (c.brand || '').toLowerCase().trim();
-          const fn = (c.fileName || '').toLowerCase().trim();
-          const t = (c.title || '').toLowerCase().trim();
-          return (b && (b === q || b.includes(q) || q.includes(b))) || fn.includes(q) || t.includes(q);
-        });
+        const matched = availableCatalogs.find(
+          (c) =>
+            matchesBrandWithAliases(c.brand, initialBrand) ||
+            matchesBrandWithAliases(c.fileName, initialBrand) ||
+            matchesBrandWithAliases(c.title, initialBrand)
+        );
         setSelectedCatalogId(matched ? String(matched._id) : '');
       } else if (!initialCatalogId) {
         setSelectedCatalogId('');
@@ -386,12 +406,15 @@ export const PdfCatalogViewer = ({
     } else if (!selectedCatalog && matchedIds === null) {
       // Fallback only if matchedCatalogIds not returned
       matchedCatalog = filteredCatalogs.find((catalog) => {
-        const b = (catalog.brand || '').toLowerCase().trim();
-        const t = (catalog.title || '').toLowerCase().trim();
-        const fn = (catalog.fileName || '').toLowerCase().trim();
-        const c = (catalog.categoryName || '').toLowerCase().trim();
-        const matchesBrand = !brandQuery || b === brandQuery || b.includes(brandQuery) || brandQuery.includes(b) || t.includes(brandQuery) || fn.includes(brandQuery);
-        const matchesCategory = !categoryQuery || c === categoryQuery || c.includes(categoryQuery) || t.includes(categoryQuery);
+        const matchesBrand =
+          !brandQuery ||
+          matchesBrandWithAliases(catalog.brand, brandQuery) ||
+          matchesBrandWithAliases(catalog.title, brandQuery) ||
+          matchesBrandWithAliases(catalog.fileName, brandQuery);
+        const matchesCategory =
+          !categoryQuery ||
+          matchesBrandWithAliases(catalog.categoryName, categoryQuery) ||
+          matchesBrandWithAliases(catalog.title, categoryQuery);
         return matchesBrand && matchesCategory;
       });
     }
@@ -504,10 +527,7 @@ export const PdfCatalogViewer = ({
           const section = String(product.section || product.subcategoryName || subcategory.name || '').trim();
           const matchesBrand =
             !brandQuery ||
-            (brand &&
-              (brand.toLowerCase() === brandQuery ||
-                brand.toLowerCase().includes(brandQuery) ||
-                brandQuery.includes(brand.toLowerCase()))) ||
+            matchesBrandWithAliases(brand, brandQuery) ||
             (catalogData?.matchedCatalogIds || []).map(String).includes(catalogIdStr);
 
           const catalogDisc = discountByCatalogId.get(catalogIdStr);
@@ -1301,8 +1321,10 @@ export const PdfCatalogViewer = ({
                 const b = String(c.brand || '').toLowerCase();
                 const cat = String(c.categoryName || '').toLowerCase();
                 const title = String(c.title || '').toLowerCase();
-                return (!qB || b.includes(qB) || qB.includes(b) || title.includes(qB)) &&
-                  (!qC || cat.includes(qC) || title.includes(qC));
+                if (!qB || matchesBrandWithAliases(b, qB) || matchesBrandWithAliases(title, qB) || matchesBrandWithAliases(c.fileName, qB)) {
+                  if (!qC || matchesBrandWithAliases(cat, qC) || matchesBrandWithAliases(title, qC)) return true;
+                }
+                return false;
               });
               if (sectionPdfs.length === 0) return null;
               return (

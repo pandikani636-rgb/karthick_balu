@@ -925,6 +925,26 @@ export const togglePdfCatalogAdminOnly = async (req, res, next) => {
   }
 };
 
+const BRAND_ALIAS_GROUPS = [
+  ['crompton', 'cromton', 'crompton greaves', 'cg power', 'cg'],
+  ['shanthi', 'santhi', 'shanthi gears', 'santhi gears'],
+  ['vignesh', 'vignessh', 'vignesh gears', 'vignessh gears'],
+  ['bharat bijlee', 'bharath bijili', 'bbl'],
+  ['jk fenner', 'fenner'],
+];
+
+const expandBrandAliases = (raw) => {
+  const lower = String(raw || '').toLowerCase().trim();
+  if (!lower) return [];
+  const terms = new Set([lower]);
+  for (const group of BRAND_ALIAS_GROUPS) {
+    if (group.some((alias) => lower === alias || lower.includes(alias) || alias.includes(lower))) {
+      group.forEach((alias) => terms.add(alias));
+    }
+  }
+  return Array.from(terms);
+};
+
 const CATEGORY_MATCH_RULES = [
   {
     keys: ['bearings', 'industrial bearings', 'industrial-bearings'],
@@ -949,12 +969,12 @@ const CATEGORY_MATCH_RULES = [
   {
     keys: ['motors', 'electric motors', 'electric-motors'],
     keywords: ['motor', 'ie2', 'ie3', 'induction'],
-    brands: ['siemens', 'crompton', 'abb', 'bharat bijlee'],
+    brands: ['siemens', 'crompton', 'cromton', 'abb', 'bharat bijlee', 'bharath bijili'],
   },
   {
     keys: ['gears', 'gearboxes & gears', 'gearboxes-and-gears'],
     keywords: ['gear', 'gearbox', 'reducer', 'pinion'],
-    brands: ['shanthi gears', 'vignesh gears', 'shanthi', 'vignesh'],
+    brands: ['shanthi gears', 'santhi gears', 'vignesh gears', 'vignessh gears', 'shanthi', 'santhi', 'vignesh', 'vignessh'],
   },
 ];
 
@@ -965,8 +985,10 @@ export const getPublicPdfCatalog = async (req, res, next) => {
     const baseFilter = {
       isActive: true,
       isAdminOnly: { $ne: true },
-      uploadedBy: { $ne: null },
-      fileName: /\.pdf$/i,
+      $or: [
+        { fileName: /\.pdf$/i },
+        { fileUrl: /\.pdf/i },
+      ],
     };
 
     // Fetch lightweight metadata for all available admin-uploaded public PDF catalogs
@@ -1056,21 +1078,26 @@ export const getPublicPdfCatalog = async (req, res, next) => {
     if (catalogId && catalogId !== 'all') {
       catalogFilter._id = catalogId;
     } else if (brand && brand !== 'ALL') {
-      const bLower = brand.toLowerCase().trim();
+      const brandTerms = expandBrandAliases(brand);
+      const matchesAnyTerm = (val) => {
+        const lower = String(val || '').toLowerCase();
+        if (!lower) return false;
+        return brandTerms.some((term) => lower === term || lower.includes(term) || (lower.length >= 3 && term.includes(lower)));
+      };
       const matchedIds = allPublicCatalogs
         .filter(
           (c) =>
-            (c.brand && (c.brand.toLowerCase() === bLower || c.brand.toLowerCase().includes(bLower) || bLower.includes(c.brand.toLowerCase()))) ||
-            (c.categoryName && (c.categoryName.toLowerCase().includes(bLower) || bLower.includes(c.categoryName.toLowerCase()))) ||
-            (c.title && (c.title.toLowerCase().includes(bLower) || bLower.includes(c.title.toLowerCase()))) ||
-            (c.fileName && (c.fileName.toLowerCase().includes(bLower) || bLower.includes(c.fileName.toLowerCase())))
+            matchesAnyTerm(c.brand) ||
+            matchesAnyTerm(c.categoryName) ||
+            matchesAnyTerm(c.title) ||
+            matchesAnyTerm(c.fileName)
         )
         .map((c) => c._id);
       if (matchedIds.length > 0) {
         catalogFilter._id = { $in: matchedIds };
       } else {
-        const esc = brand.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        catalogFilter['categories.subcategories.products.brand'] = new RegExp(esc, 'i');
+        const escTerms = brandTerms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        catalogFilter['categories.subcategories.products.brand'] = new RegExp(escTerms.join('|'), 'i');
       }
     } else if (category && category !== 'ALL') {
       const catMatchesSummary = (c) => {
