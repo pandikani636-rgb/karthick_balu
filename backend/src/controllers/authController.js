@@ -92,6 +92,12 @@ export const register = async (req, res, next) => {
         phone: user.phone,
         role: ROLES.CUSTOMER,
         avatar: user.avatar,
+        isNewUser: user.isNewUser,
+        pricingTier: user.pricingTier,
+        markupPercentage: user.markupPercentage,
+        customDiscountPercentage: user.customDiscountPercentage,
+        isNonDiscount: Boolean(user.isNonDiscount),
+        categoryDiscounts: user.categoryDiscounts || [],
       },
     });
   } catch (error) {
@@ -149,6 +155,12 @@ export const login = async (req, res, next) => {
         phone: user.phone,
         role: effectiveRole,
         avatar: user.avatar,
+        isNewUser: user.isNewUser,
+        pricingTier: user.pricingTier,
+        markupPercentage: user.markupPercentage,
+        customDiscountPercentage: user.customDiscountPercentage,
+        isNonDiscount: Boolean(user.isNonDiscount),
+        categoryDiscounts: user.categoryDiscounts || [],
       },
     });
   } catch (error) {

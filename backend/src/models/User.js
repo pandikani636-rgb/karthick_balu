@@ -109,6 +109,15 @@ const userSchema = new mongoose.Schema(
       min: 0,
       max: 100,
     },
+    categoryDiscounts: {
+      type: [
+        {
+          category: { type: String, required: true, trim: true },
+          discountPercentage: { type: Number, required: true, min: 0, max: 100 },
+        },
+      ],
+      default: [],
+    },
     lastLogin: {
       type: Date,
     },

@@ -3,6 +3,32 @@
  * Guarantees zero reliance on customer-submitted price totals.
  * Supports percentage-based pricing for new users while maintaining standard wholesale rates for existing users.
  */
+export const resolveCustomerCategoryDiscount = (user, categoryOrBrand, fallbackDiscount = null) => {
+  if (!user) return fallbackDiscount;
+  if (user.isNonDiscount) return 0;
+
+  const target = String(categoryOrBrand || '').trim().toLowerCase();
+  const list = Array.isArray(user.categoryDiscounts) ? user.categoryDiscounts : [];
+  if (target && list.length > 0) {
+    const exact = list.find((c) => String(c.category || '').trim().toLowerCase() === target);
+    if (exact && Number.isFinite(Number(exact.discountPercentage))) {
+      return Number(exact.discountPercentage);
+    }
+    const partial = list.find((c) => {
+      const k = String(c.category || '').trim().toLowerCase();
+      return k && (target.includes(k) || k.includes(target));
+    });
+    if (partial && Number.isFinite(Number(partial.discountPercentage))) {
+      return Number(partial.discountPercentage);
+    }
+  }
+
+  if (Number(user.customDiscountPercentage) > 0) {
+    return Number(user.customDiscountPercentage);
+  }
+  return fallbackDiscount;
+};
+
 export const calculateBookingPrice = ({
   packagePrice,
   discountPrice = 0,
@@ -11,9 +37,25 @@ export const calculateBookingPrice = ({
   taxRate = 18,
   isNewUser = false,
   markupPercentage = 0,
+  categoryDiscounts = [],
+  isNonDiscount = false,
+  customDiscountPercentage = 0,
+  category = '',
 }) => {
   // 1. Effective package base price
-  const basePackagePrice = discountPrice > 0 && discountPrice < packagePrice ? discountPrice : packagePrice;
+  let basePackagePrice = discountPrice > 0 && discountPrice < packagePrice ? discountPrice : packagePrice;
+
+  // 1b. Apply customer-specific & category-specific discount if configured
+  const catDisc = resolveCustomerCategoryDiscount(
+    { categoryDiscounts, isNonDiscount, customDiscountPercentage },
+    category,
+    null
+  );
+  if (catDisc !== null && catDisc > 0 && packagePrice > 0) {
+    basePackagePrice = Math.round(packagePrice * (1 - catDisc / 100) * 100) / 100;
+  } else if (isNonDiscount && packagePrice > 0) {
+    basePackagePrice = packagePrice;
+  }
 
   // 2. New User Percentage Surcharge (applied only to newly registered users)
   const effectiveMarkupRate = isNewUser ? Math.max(0, Number(markupPercentage) || 0) : 0;

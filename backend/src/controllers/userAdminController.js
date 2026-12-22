@@ -1,7 +1,32 @@
 import { User } from '../models/User.js';
 import { Booking } from '../models/Booking.js';
 import { Payment } from '../models/Payment.js';
+import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { ROLES } from '../config/constants.js';
+
+const normalizeCategoryDiscounts = (raw) => {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map();
+  raw.forEach((entry) => {
+    const category = String(entry?.category || '').trim();
+    const discountPercentage = Number(entry?.discountPercentage);
+    if (!category || !Number.isFinite(discountPercentage)) return;
+    const clamped = Math.max(0, Math.min(100, discountPercentage));
+    map.set(category.toLowerCase(), { category, discountPercentage: clamped });
+  });
+  return Array.from(map.values());
+};
+
+const syncCustomerTypeAcrossEnquiries = async (user) => {
+  if (!user) return;
+  const targetType = user.isNewUser === false && !user.isNonDiscount ? 'existing' : user.isNewUser === false ? 'existing' : 'new';
+  const matchOr = [{ customer: user._id }];
+  if (user.email) matchOr.push({ email: user.email.toLowerCase() });
+  if (user.phone && String(user.phone).trim().length >= 6) {
+    matchOr.push({ phone: String(user.phone).trim() });
+  }
+  await ContactEnquiry.updateMany({ $or: matchOr }, { $set: { customerType: targetType, customer: user._id } });
+};
 
 export const getAllCustomers = async (req, res, next) => {
   try {
@@ -117,7 +142,7 @@ export const toggleCustomerStatus = async (req, res, next) => {
 
 export const updateCustomerRate = async (req, res, next) => {
   try {
-    const { isNewUser, pricingTier, markupPercentage, customDiscountPercentage, isNonDiscount } = req.body;
+    const { isNewUser, pricingTier, markupPercentage, customDiscountPercentage, isNonDiscount, categoryDiscounts } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
@@ -126,12 +151,14 @@ export const updateCustomerRate = async (req, res, next) => {
     if (markupPercentage !== undefined) user.markupPercentage = Number(markupPercentage) || 0;
     if (customDiscountPercentage !== undefined) user.customDiscountPercentage = Number(customDiscountPercentage) || 0;
     if (isNonDiscount !== undefined) user.isNonDiscount = Boolean(isNonDiscount);
+    if (categoryDiscounts !== undefined) user.categoryDiscounts = normalizeCategoryDiscounts(categoryDiscounts);
 
     await user.save();
+    await syncCustomerTypeAcrossEnquiries(user);
 
     res.json({
       success: true,
-      message: 'Customer pricing rate updated successfully',
+      message: 'Customer pricing rate updated and synced across enquiries, quotations & invoices',
       data: user,
     });
   } catch (error) {
@@ -159,6 +186,7 @@ export const updateCustomerProfile = async (req, res, next) => {
       pricingTier,
       customDiscountPercentage,
       markupPercentage,
+      categoryDiscounts,
     } = req.body;
 
     if (name !== undefined && String(name).trim()) user.name = String(name).trim();
@@ -192,12 +220,14 @@ export const updateCustomerProfile = async (req, res, next) => {
     if (pricingTier !== undefined) user.pricingTier = pricingTier;
     if (customDiscountPercentage !== undefined) user.customDiscountPercentage = Number(customDiscountPercentage) || 0;
     if (markupPercentage !== undefined) user.markupPercentage = Number(markupPercentage) || 0;
+    if (categoryDiscounts !== undefined) user.categoryDiscounts = normalizeCategoryDiscounts(categoryDiscounts);
 
     await user.save();
+    await syncCustomerTypeAcrossEnquiries(user);
 
     res.json({
       success: true,
-      message: 'Customer details updated successfully',
+      message: 'Customer details updated and synced across all sections',
       data: user,
     });
   } catch (error) {

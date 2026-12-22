@@ -8,6 +8,7 @@ import {
 import { generateQuotationPdf } from '../services/quotationPdfService.js';
 import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
 import { roundInvoiceAmount } from '../utils/numberUtils.js';
+import { resolveCustomerCategoryDiscount } from '../services/pricingService.js';
 
 const buildUniqueEnquiryRef = async () => {
   const now = new Date();
@@ -62,32 +63,43 @@ export const submitEnquiry = async (req, res, next) => {
 
     // Try finding customer account by token or email
     let customerId = req.user ? req.user._id : null;
-    if (!customerId) {
-      const existingUser = await User.findOne({ email: email.toLowerCase() });
-      if (existingUser) customerId = existingUser._id;
+    let userDoc = null;
+    if (customerId) {
+      userDoc = await User.findById(customerId).select('isNewUser pricingTier isNonDiscount customDiscountPercentage categoryDiscounts');
+    } else if (email) {
+      userDoc = await User.findOne({ email: email.toLowerCase() }).select('isNewUser pricingTier isNonDiscount customDiscountPercentage categoryDiscounts');
+      if (userDoc) customerId = userDoc._id;
     }
 
-    // Determine New vs Existing customer
+    // Determine New vs Existing customer (synced with Discount Management)
     let customerType = req.body.customerType;
     if (!['new', 'existing'].includes(customerType)) {
-      if (customerId) {
-        const userDoc = await User.findById(customerId).select('isNewUser pricingTier');
-        customerType = userDoc && userDoc.isNewUser === false ? 'existing' : 'existing';
+      if (userDoc) {
+        customerType = userDoc.isNewUser === false ? 'existing' : 'new';
       } else {
         const priorEnquiry = await ContactEnquiry.exists({ email: email.toLowerCase() });
         customerType = priorEnquiry ? 'existing' : 'new';
       }
     }
 
-    // Items array & pricing calculations (using floor/ceil integer rounding)
+    // Items array & pricing calculations (using customer category-wise discount + floor/ceil rounding)
     let quotationItems = [];
     if (Array.isArray(req.body.items) && req.body.items.length > 0) {
       quotationItems = req.body.items.map((it) => {
         const qty = Number(it.quantity) || 1;
         const mrp = roundInvoiceAmount(Number(it.mrp) || Number(it.unitPrice) || 0);
-        const disc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
-        const rate = it.rate !== undefined ? roundInvoiceAmount(it.rate) : roundInvoiceAmount(mrp * (1 - disc / 100));
-        const amount = it.amount !== undefined ? roundInvoiceAmount(it.amount) : roundInvoiceAmount(rate * qty);
+        const rawDisc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
+        const itemCategoryKey = it.brand || it.category || brand || '';
+        const assignedDisc = userDoc
+          ? resolveCustomerCategoryDiscount(userDoc, itemCategoryKey, rawDisc)
+          : rawDisc;
+        const disc = Number.isFinite(assignedDisc) ? assignedDisc : rawDisc;
+        const rate = userDoc && (userDoc.isNonDiscount || userDoc.categoryDiscounts?.length > 0 || userDoc.customDiscountPercentage > 0)
+          ? roundInvoiceAmount(mrp * (1 - disc / 100))
+          : it.rate !== undefined
+          ? roundInvoiceAmount(it.rate)
+          : roundInvoiceAmount(mrp * (1 - disc / 100));
+        const amount = roundInvoiceAmount(rate * qty);
         return {
           category: it.category || brand || '',
           brand: it.brand || brand || '',
@@ -106,7 +118,11 @@ export const submitEnquiry = async (req, res, next) => {
     } else if (partNumber) {
       const qty = quantity ? Number(quantity) : 1;
       const target = targetPrice ? Number(targetPrice) : 0;
-      const rate = target > 0 ? roundInvoiceAmount(target * 0.52) : 520;
+      const mrp = target > 0 ? roundInvoiceAmount(target) : 1000;
+      const disc = userDoc
+        ? resolveCustomerCategoryDiscount(userDoc, brand || '', 48)
+        : 48;
+      const rate = roundInvoiceAmount(mrp * (1 - disc / 100));
       quotationItems = [
         {
           category: brand || 'Industrial Spares',
@@ -117,8 +133,8 @@ export const submitEnquiry = async (req, res, next) => {
           description: `${brand ? brand + ' - ' : ''}${partNumber}`,
           hsn: '8482',
           quantity: qty,
-          mrp: target > 0 ? roundInvoiceAmount(target) : 1000,
-          discountPercentage: 48,
+          mrp,
+          discountPercentage: disc,
           rate,
           amount: roundInvoiceAmount(rate * qty),
         },
@@ -272,7 +288,11 @@ export const getEnquiries = async (req, res, next) => {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [enquiries, total, thisMonthTotal] = await Promise.all([
-      ContactEnquiry.find(query).populate('customer', 'name email phone avatar').sort({ createdAt: -1 }).skip(skip).limit(limitNum),
+      ContactEnquiry.find(query)
+        .populate('customer', 'name email phone avatar isNewUser pricingTier isNonDiscount categoryDiscounts')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum),
       ContactEnquiry.countDocuments(query),
       ContactEnquiry.countDocuments({
         ...query,
@@ -280,9 +300,17 @@ export const getEnquiries = async (req, res, next) => {
       }),
     ]);
 
+    const normalizedEnquiries = enquiries.map((enq) => {
+      const obj = enq.toObject();
+      if (obj.customer && typeof obj.customer === 'object' && obj.customer.isNewUser !== undefined) {
+        obj.customerType = obj.customer.isNewUser === false ? 'existing' : 'new';
+      }
+      return obj;
+    });
+
     res.json({
       success: true,
-      data: enquiries,
+      data: normalizedEnquiries,
       thisMonthTotal,
       pagination: {
         total,
