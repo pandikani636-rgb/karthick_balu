@@ -35,7 +35,9 @@ const CATALOG_DROPDOWN_ITEMS = [
   {
     id: 'chains',
     label: 'Chains',
-    to: '/services?brand=Diamond',
+    choices: [
+      { label: 'Diamond', to: '/services?brand=Diamond' },
+    ],
   },
   {
     id: 'bearings',
@@ -51,7 +53,12 @@ const CATALOG_DROPDOWN_ITEMS = [
   {
     id: 'motors',
     label: 'Motors',
-    to: '/motors',
+    choices: [
+      { label: 'Siemens', to: '/motors?brand=Siemens' },
+      { label: 'Crompton', to: '/motors?brand=Crompton' },
+      { label: 'ABB', to: '/motors?brand=ABB' },
+      { label: 'BBL (Bharat Bijlee)', to: '/motors?brand=Bharat%20Bijlee' },
+    ],
   },
   {
     id: 'gearbox',
