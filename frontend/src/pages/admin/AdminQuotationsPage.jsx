@@ -51,6 +51,7 @@ export const AdminQuotationsPage = () => {
   // Filters
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [customerTypeFilter, setCustomerTypeFilter] = useState('');
   const [page, setPage] = useState(1);
 
   // Customer Uploaded Images State (Requirement 8)
@@ -142,6 +143,7 @@ export const AdminQuotationsPage = () => {
           limit: 10,
           search: search.trim() || undefined,
           status: statusFilter || undefined,
+          customerType: customerTypeFilter || undefined,
         },
       });
 
@@ -213,7 +215,7 @@ export const AdminQuotationsPage = () => {
   useEffect(() => {
     fetchQuotations();
     fetchCustomerUploads();
-  }, [statusFilter, page]);
+  }, [statusFilter, customerTypeFilter, page]);
 
   useEffect(() => {
     if (activeTab === 'customer_images') {
@@ -770,7 +772,20 @@ export const AdminQuotationsPage = () => {
               </Button>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={customerTypeFilter}
+                onChange={(e) => {
+                  setCustomerTypeFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-navy"
+              >
+                <option value="">ALL CUSTOMERS</option>
+                <option value="new">NEW CUSTOMERS</option>
+                <option value="existing">EXISTING CUSTOMERS</option>
+              </select>
+
               <select
                 value={statusFilter}
                 onChange={(e) => {

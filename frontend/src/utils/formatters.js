@@ -10,6 +10,32 @@ export const roundInvoiceAmount = (value) => {
 
 export const roundGstAmount = roundInvoiceAmount;
 
+export const resolveCustomerDiscount = (user, categoryOrBrand, defaultDiscount = 48) => {
+  if (!user) return defaultDiscount;
+  if (user.isNonDiscount) return 0;
+
+  const target = String(categoryOrBrand || '').trim().toLowerCase();
+  const list = Array.isArray(user.categoryDiscounts) ? user.categoryDiscounts : [];
+  if (target && list.length > 0) {
+    const exact = list.find((c) => String(c.category || '').trim().toLowerCase() === target);
+    if (exact && Number.isFinite(Number(exact.discountPercentage))) {
+      return Number(exact.discountPercentage);
+    }
+    const partial = list.find((c) => {
+      const k = String(c.category || '').trim().toLowerCase();
+      return k && (target.includes(k) || k.includes(target));
+    });
+    if (partial && Number.isFinite(Number(partial.discountPercentage))) {
+      return Number(partial.discountPercentage);
+    }
+  }
+
+  if (Number(user.customDiscountPercentage) > 0) {
+    return Number(user.customDiscountPercentage);
+  }
+  return defaultDiscount;
+};
+
 export const formatInvoiceCurrency = (amount, currencySymbol = '₹') => {
   if (amount === undefined || amount === null || isNaN(amount)) return `${currencySymbol}0`;
   const rounded = roundInvoiceAmount(amount);

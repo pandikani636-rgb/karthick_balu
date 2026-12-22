@@ -42,6 +42,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
 
   const [hoveredMenuId, setHoveredMenuId] = useState(null);
   const [flyoutTop, setFlyoutTop] = useState(0);
+  const [hoveredTooltip, setHoveredTooltip] = useState(null); // { label, top }
   const closeTimerRef = useRef(null);
 
   const handleLogout = () => {
@@ -56,11 +57,24 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
     }
   };
 
+  const showIconTooltip = (label, e) => {
+    if (!e?.currentTarget) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setHoveredTooltip({
+      label,
+      top: rect.top + rect.height / 2,
+    });
+  };
+
+  const hideIconTooltip = () => {
+    setHoveredTooltip(null);
+  };
+
   const openFlyout = (menuId, e) => {
     clearCloseTimer();
     if (e?.currentTarget) {
       const rect = e.currentTarget.getBoundingClientRect();
-      setFlyoutTop(Math.min(rect.top, Math.max(80, window.innerHeight - 220)));
+      setFlyoutTop(Math.min(rect.top, Math.max(80, window.innerHeight - 180)));
     }
     setHoveredMenuId(menuId);
   };
@@ -85,10 +99,6 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
       label: 'Enquiry',
       to: '/admin/enquiries',
       icon: MessageSquare,
-      children: [
-        { label: 'New Customer', to: '/admin/enquiries?customerType=new' },
-        { label: 'Existing Customer', to: '/admin/enquiries?customerType=existing' },
-      ],
     },
     {
       id: 'enquiry_management',
@@ -152,6 +162,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
     {
       groupTitle: 'Purchases, Orders & Catalogs',
       items: [
+        { label: 'Purchase Management', to: '/admin/purchase-management', icon: Package },
         { label: 'Invoice Purchase', to: '/admin/purchases', icon: ShoppingBag },
         { label: t('admin_orders') || 'Orders & Bookings', to: '/admin/bookings', icon: CalendarCheck },
         { label: t('admin_pdf_catalog') || 'PDF Catalog Import', to: '/admin/pdf-catalog', icon: FileUp },
@@ -235,8 +246,19 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
             return (
               <div
                 key={item.id}
-                onMouseEnter={(e) => hasChildren ? openFlyout(item.id, e) : setHoveredMenuId(null)}
-                onMouseLeave={hasChildren ? scheduleCloseFlyout : undefined}
+                onMouseEnter={(e) => {
+                  if (hasChildren) {
+                    hideIconTooltip();
+                    openFlyout(item.id, e);
+                  } else {
+                    setHoveredMenuId(null);
+                    if (isCollapsed) showIconTooltip(item.label, e);
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (hasChildren) scheduleCloseFlyout();
+                  hideIconTooltip();
+                }}
                 className="relative"
               >
                 <NavLink
@@ -244,6 +266,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
                   end={item.end}
                   onClick={() => {
                     setHoveredMenuId(null);
+                    hideIconTooltip();
                     if (onCloseMobile) onCloseMobile();
                   }}
                   className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-200 group ${
@@ -251,7 +274,6 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
                       ? 'bg-blue-600/90 text-white shadow-md shadow-blue-600/20 font-bold border-l-4 border-accent'
                       : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
                   } ${isCollapsed ? 'justify-center px-0 h-10' : ''}`}
-                  title={isCollapsed ? item.label : undefined}
                 >
                   <span className="flex items-center gap-3 min-w-0">
                     <Icon className="w-4 h-4 shrink-0 text-accent group-hover:scale-110 transition-transform" />
@@ -305,7 +327,12 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
                     key={item.to}
                     to={item.to}
                     end={item.end}
+                    onMouseEnter={(e) => {
+                      if (isCollapsed) showIconTooltip(item.label, e);
+                    }}
+                    onMouseLeave={hideIconTooltip}
                     onClick={() => {
+                      hideIconTooltip();
                       if (onCloseMobile) onCloseMobile();
                     }}
                     className={({ isActive }) => {
@@ -323,7 +350,6 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
                           : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
                       } ${isCollapsed ? 'justify-center px-0 h-10' : ''}`;
                     }}
-                    title={isCollapsed ? item.label : undefined}
                   >
                     <Icon className="w-4 h-4 shrink-0 text-accent group-hover:scale-110 transition-transform" />
                     {!isCollapsed && <span className="truncate">{item.label}</span>}
@@ -335,7 +361,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
         ))}
       </div>
 
-      {/* Horizontal Side Flyout Popup Submenu (Desktop Hover) */}
+      {/* Horizontal Side Flyout Popup Submenu (Desktop Hover — no extra heading) */}
       {activeFlyoutItem && (
         <div
           onMouseEnter={clearCloseTimer}
@@ -346,22 +372,15 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
           }`}
         >
           <div className="w-60 rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-2 space-y-1 animate-fadeIn">
-            <p className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300 border-b border-slate-800">
-              {activeFlyoutItem.label}
-            </p>
             {activeFlyoutItem.children.map((child) => {
-              const isChildActive =
-                child.to.includes('customerType=new')
-                  ? location.pathname === '/admin/enquiries' && currentCustomerType === 'new'
-                  : child.to.includes('customerType=existing')
-                  ? location.pathname === '/admin/enquiries' && currentCustomerType === 'existing'
-                  : location.pathname === child.to;
+              const isChildActive = location.pathname === child.to;
               return (
                 <Link
                   key={child.to}
                   to={child.to}
                   onClick={() => {
                     setHoveredMenuId(null);
+                    hideIconTooltip();
                     if (onCloseMobile) onCloseMobile();
                   }}
                   className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
@@ -375,6 +394,19 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
                 </Link>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Smooth Animated Hover Label Outside Collapsed Sidebar */}
+      {isCollapsed && hoveredTooltip && !activeFlyoutItem && (
+        <div
+          style={{ top: `${hoveredTooltip.top}px` }}
+          className="hidden md:flex items-center fixed left-[86px] z-[130] pointer-events-none animate-sidebarTooltip"
+        >
+          <div className="w-2.5 h-2.5 bg-slate-900 border-l border-b border-amber-400/50 rotate-45 -mr-1.5 z-10" />
+          <div className="px-3.5 py-2 rounded-xl bg-slate-900 text-amber-300 font-bold text-xs shadow-2xl border border-amber-400/50 whitespace-nowrap tracking-wide">
+            {hoveredTooltip.label}
           </div>
         </div>
       )}

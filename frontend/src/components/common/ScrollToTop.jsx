@@ -7,7 +7,7 @@ import { useLocation } from 'react-router-dom';
  * preventing jitter or stuck scroll positions across page transitions.
  */
 export const ScrollToTop = () => {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
     window.scrollTo({
@@ -15,7 +15,7 @@ export const ScrollToTop = () => {
       left: 0,
       behavior: 'smooth',
     });
-  }, [pathname]);
+  }, [pathname, search]);
 
   return null;
 };

@@ -35,6 +35,23 @@ import { formatDate, formatCurrency, formatDateTime } from '../../utils/formatte
 import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
 import { getProductImageUrl } from '../../utils/productImages';
 
+const DEFAULT_DISCOUNT_CATEGORIES = [
+  'PIX',
+  'JK Fenner',
+  'Diamond',
+  'NBC',
+  'FAG',
+  'SKF',
+  'Timken',
+  'NTN',
+  'Siemens',
+  'Crompton',
+  'ABB',
+  'Bharat Bijlee',
+  'Shanthi Gears',
+  'Vignesh Gears',
+];
+
 export const AdminCustomersPage = () => {
   // Tabs: 'directory' | 'pricing_rates' (Requirement 13)
   const [activeTab, setActiveTab] = useState('directory');
@@ -64,7 +81,27 @@ export const AdminCustomersPage = () => {
     transportDetails: '',
     customerType: 'existing', // 'new' | 'existing' | 'non_discount'
     notes: '',
+    categoryDiscounts: [],
   });
+  const [newDiscountCategory, setNewDiscountCategory] = useState('PIX');
+  const [newDiscountPercent, setNewDiscountPercent] = useState('');
+
+  const allAvailableCategories = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const add = (label) => {
+      const cleaned = String(label || '').trim();
+      if (!cleaned) return;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(cleaned);
+      }
+    };
+    DEFAULT_DISCOUNT_CATEGORIES.forEach(add);
+    (categories || []).forEach((c) => add(c.name));
+    return list;
+  }, [categories]);
 
   // 10 Rows Per Page Pagination
   const [directoryPage, setDirectoryPage] = useState(1);
@@ -157,8 +194,46 @@ export const AdminCustomersPage = () => {
       transportDetails: c.transportDetails || '',
       customerType: derivedType,
       notes: c.notes || '',
+      categoryDiscounts: Array.isArray(c.categoryDiscounts)
+        ? c.categoryDiscounts.map((d) => ({ category: d.category, discountPercentage: Number(d.discountPercentage) || 0 }))
+        : [],
     });
+    setNewDiscountCategory(allAvailableCategories[0] || 'PIX');
+    setNewDiscountPercent('');
     setIsEditProfileOpen(true);
+  };
+
+  const handleAddOrUpdateCategoryDiscount = () => {
+    const cat = String(newDiscountCategory || '').trim();
+    const pct = Number(newDiscountPercent);
+    if (!cat) {
+      showErrorAlert('Validation Error', 'Please select a product category.');
+      return;
+    }
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      showErrorAlert('Validation Error', 'Discount percentage must be between 0 and 100.');
+      return;
+    }
+    setEditProfileForm((prev) => {
+      const list = Array.isArray(prev.categoryDiscounts) ? [...prev.categoryDiscounts] : [];
+      const idx = list.findIndex((item) => item.category.toLowerCase() === cat.toLowerCase());
+      if (idx >= 0) {
+        list[idx] = { category: cat, discountPercentage: pct };
+      } else {
+        list.push({ category: cat, discountPercentage: pct });
+      }
+      return { ...prev, categoryDiscounts: list };
+    });
+    setNewDiscountPercent('');
+  };
+
+  const handleRemoveCategoryDiscount = (catToRemove) => {
+    setEditProfileForm((prev) => ({
+      ...prev,
+      categoryDiscounts: (prev.categoryDiscounts || []).filter(
+        (item) => item.category.toLowerCase() !== catToRemove.toLowerCase()
+      ),
+    }));
   };
 
   const handleSaveEditCustomer = async (e) => {
@@ -190,8 +265,12 @@ export const AdminCustomersPage = () => {
         isNewUser,
         isNonDiscount,
         pricingTier: isNewUser ? 'new_user' : 'existing_standard',
+        categoryDiscounts: editProfileForm.categoryDiscounts || [],
       });
-      showSuccessAlert('Customer Updated', 'Customer directory record updated successfully.');
+      showSuccessAlert(
+        'Customer Updated',
+        'Customer details, category-wise discounts, and Existing/New Customer status have been saved and synced across the application.'
+      );
       setIsEditProfileOpen(false);
       fetchCustomers(customerFilter);
     } catch (err) {
@@ -466,9 +545,21 @@ export const AdminCustomersPage = () => {
                           {c.deliveryAddress || formattedAddress || 'Not provided'}
                         </td>
 
-                        {/* 5. Transport */}
+                        {/* 5. Transport & Category Discounts */}
                         <td className="py-3.5 px-4 text-slate-700 font-semibold">
-                          {c.transportDetails || '—'}
+                          <div>{c.transportDetails || '—'}</div>
+                          {Array.isArray(c.categoryDiscounts) && c.categoryDiscounts.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {c.categoryDiscounts.map((cd) => (
+                                <span
+                                  key={cd.category}
+                                  className="px-1.5 py-0.5 rounded bg-blue-50 text-primary border border-blue-200 font-mono text-[9px] font-black"
+                                >
+                                  {cd.category}: {cd.discountPercentage}%
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </td>
 
                         {/* Actions: Edit, View */}
@@ -1106,6 +1197,96 @@ export const AdminCustomersPage = () => {
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl"
               />
             </label>
+          </div>
+
+          {/* Category-Wise Discount Configuration */}
+          <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 space-y-3">
+            <div>
+              <h4 className="font-black text-navy text-xs uppercase tracking-wider flex items-center gap-1.5">
+                <Percent className="w-4 h-4 text-primary" />
+                <span>Category-Wise Customer Discount Configuration</span>
+              </h4>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                Select any product category and assign a specific discount percentage (%) for this customer. All pricing calculations automatically follow these assigned rates.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+              <label className="flex-1 space-y-1">
+                <span className="font-bold text-slate-700 text-[11px]">Product Category</span>
+                <select
+                  value={newDiscountCategory}
+                  onChange={(e) => setNewDiscountCategory(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold text-navy"
+                >
+                  {allAvailableCategories.map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="w-full sm:w-36 space-y-1">
+                <span className="font-bold text-slate-700 text-[11px]">Discount (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  value={newDiscountPercent}
+                  onChange={(e) => setNewDiscountPercent(e.target.value)}
+                  placeholder="e.g. 50"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono font-bold text-navy"
+                />
+              </label>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={handleAddOrUpdateCategoryDiscount}
+                className="shrink-0"
+              >
+                Add / Update %
+              </Button>
+            </div>
+
+            {(editProfileForm.categoryDiscounts || []).length > 0 ? (
+              <div className="border border-blue-200 rounded-xl overflow-hidden bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-blue-100/70 text-navy font-bold text-[10px] uppercase">
+                    <tr>
+                      <th className="py-2 px-3">Category</th>
+                      <th className="py-2 px-3 text-center">Assigned Discount %</th>
+                      <th className="py-2 px-3 text-right">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {editProfileForm.categoryDiscounts.map((item) => (
+                      <tr key={item.category}>
+                        <td className="py-2 px-3 font-bold text-navy">{item.category}</td>
+                        <td className="py-2 px-3 text-center font-mono font-black text-emerald-700">
+                          {item.discountPercentage}% OFF
+                        </td>
+                        <td className="py-2 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCategoryDiscount(item.category)}
+                            className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title={`Remove ${item.category} discount`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500 italic">
+                No category-specific overrides set yet — customer uses default catalog discount rates.
+              </p>
+            )}
           </div>
 
           <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">

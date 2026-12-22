@@ -79,7 +79,10 @@ export const ServicesPage = () => {
     } else if (categoryParam) {
       setSelectedCatalogId('');
       setSelectedBrand('ALL');
-      setSelectedCategory(categoryParam);
+      const matchedCat = (categories || []).find(
+        (c) => String(c._id) === String(categoryParam) || String(c.slug || '').toLowerCase() === String(categoryParam).toLowerCase()
+      );
+      setSelectedCategory(matchedCat ? matchedCat.name : categoryParam);
       setSearch('');
     } else if (searchParam) {
       const gearBusinessRoute = getGearBusinessRoute(searchParam);
@@ -102,7 +105,7 @@ export const ServicesPage = () => {
         setSearch(searchParam);
       }
     }
-  }, [searchParams, navigate]);
+  }, [searchParams, navigate, categories]);
 
   // All 14 Official Makes + any custom brands uploaded in Admin Panel (all clickable!)
   const allMakesList = useMemo(() => {

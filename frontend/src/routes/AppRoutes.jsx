@@ -51,6 +51,7 @@ const AdminContentPage = lazy(() => import('../pages/admin/AdminContentPage').th
 const AdminSettingsPage = lazy(() => import('../pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
 const AdminReportsPage = lazy(() => import('../pages/admin/AdminReportsPage').then((m) => ({ default: m.AdminReportsPage })));
 const AdminPurchasesPage = lazy(() => import('../pages/admin/AdminPurchasesPage').then((m) => ({ default: m.AdminPurchasesPage })));
+const AdminPurchaseManagementPage = lazy(() => import('../pages/admin/AdminPurchaseManagementPage').then((m) => ({ default: m.AdminPurchaseManagementPage })));
 const AdminTicketBookingsPage = lazy(() => import('../pages/admin/AdminTicketBookingsPage').then((m) => ({ default: m.AdminTicketBookingsPage })));
 const AdminScrapPricesPage = lazy(() => import('../pages/admin/AdminScrapPricesPage').then((m) => ({ default: m.AdminScrapPricesPage })));
 const AdminAdvertisementsPage = lazy(() => import('../pages/admin/AdminAdvertisementsPage').then((m) => ({ default: m.AdminAdvertisementsPage })));
@@ -102,6 +103,7 @@ export const AppRoutes = () => {
         <Route element={<AdminLayout />}>
           <Route path="/admin" element={<AdminDashboardOverview />} />
           <Route path="/admin/purchases" element={<AdminPurchasesPage />} />
+          <Route path="/admin/purchase-management" element={<AdminPurchaseManagementPage />} />
           <Route path="/admin/services" element={<AdminServicesPage />} />
           <Route path="/admin/categories" element={<AdminCategoriesPage />} />
           <Route path="/admin/packages" element={<AdminPackagesPage />} />

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
   Menu,
   X,
@@ -74,6 +74,13 @@ export const Navbar = () => {
   const { openCart, totalItemCount } = useCart();
   const { t } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    closeCategoryDropdown();
+    setIsUserDropdownOpen(false);
+    setIsMobileMenuOpen(false);
+  }, [location.pathname, location.search]);
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
@@ -405,7 +412,12 @@ export const Navbar = () => {
                                   key={item.id}
                                   to={item.to}
                                   onMouseEnter={() => handleCatalogGroupHover(null)}
-                                  onClick={closeCategoryDropdown}
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    closeCategoryDropdown();
+                                    navigate(item.to);
+                                  }}
                                   className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:text-primary hover:bg-blue-50 rounded-xl transition-colors"
                                 >
                                   <span className="flex items-center gap-2.5">
@@ -457,7 +469,12 @@ export const Navbar = () => {
                                         <Link
                                           key={choice.label}
                                           to={choice.to}
-                                          onClick={closeCategoryDropdown}
+                                          onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            closeCategoryDropdown();
+                                            navigate(choice.to);
+                                          }}
                                           className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:text-primary hover:bg-blue-50 rounded-xl transition-colors"
                                         >
                                           <span>{choice.label}</span>

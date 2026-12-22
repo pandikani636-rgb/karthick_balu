@@ -23,7 +23,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import api, { getAssetUrl } from '../../services/api';
-import { formatCurrency, roundGstAmount } from '../../utils/formatters';
+import { formatCurrency, roundGstAmount, resolveCustomerDiscount } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSite } from '../../context/SiteContext';
 import { useAuth } from '../../context/AuthContext';
@@ -511,17 +511,28 @@ export const PdfCatalogViewer = ({
             (catalogData?.matchedCatalogIds || []).map(String).includes(catalogIdStr);
 
           const catalogDisc = discountByCatalogId.get(catalogIdStr);
-          const discountPct =
+          const baseDiscountPct =
             product.discountPercentage !== undefined && product.discountPercentage !== null
               ? Number(product.discountPercentage)
               : catalogDisc !== undefined && catalogDisc !== null
               ? Number(catalogDisc)
               : currentBrandRule?.discountPct ?? 0;
+          const discountPct = resolveCustomerDiscount(
+            user,
+            brand || categoryName || activeBrand,
+            baseDiscountPct
+          );
+          const hasCustomerOverride =
+            user &&
+            (user.isNonDiscount ||
+              (Array.isArray(user.categoryDiscounts) && user.categoryDiscounts.length > 0) ||
+              Number(user.customDiscountPercentage) > 0);
           const mrpVal = Number(product.mrp) || Number(product.price) || Number(product.wholesalePrice) || 0;
-          const wholesaleVal =
-            Number(product.wholesalePrice) ||
-            Number(product.price) ||
-            (mrpVal > 0 ? Math.round(mrpVal * (1 - discountPct / 100)) : 0);
+          const wholesaleVal = hasCustomerOverride && mrpVal > 0
+            ? roundGstAmount(mrpVal * (1 - discountPct / 100))
+            : Number(product.wholesalePrice) ||
+              Number(product.price) ||
+              (mrpVal > 0 ? roundGstAmount(mrpVal * (1 - discountPct / 100)) : 0);
 
           const normalized = {
             ...product,
@@ -552,7 +563,7 @@ export const PdfCatalogViewer = ({
     });
 
     return products;
-  }, [catalogData, catalogsLoaded, activeBrand, activeSection, currentBrandRule, productLocalSearch, selectedCatalogId]);
+  }, [catalogData, catalogsLoaded, activeBrand, activeSection, currentBrandRule, productLocalSearch, selectedCatalogId, user]);
 
   // Filtered products specifically for the Right-Side Master Sheet (supports space-less search)
   const sheetFilteredProducts = useMemo(() => {

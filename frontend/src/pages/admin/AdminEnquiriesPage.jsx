@@ -384,6 +384,40 @@ export const AdminEnquiriesPage = () => {
         </div>
       </div>
 
+      {/* Inline Customer Type Switcher Tabs directly inside the Enquiry Page */}
+      <div className="flex flex-wrap items-center gap-2 bg-white p-3 rounded-2xl border border-slate-200 shadow-xs">
+        {[
+          { key: 'new', label: 'New Customer' },
+          { key: 'existing', label: 'Existing Customer' },
+          { key: '', label: 'All Enquiries' },
+        ].map((tab) => {
+          const isActive = customerTypeFilter === tab.key;
+          return (
+            <button
+              key={tab.key || 'all'}
+              type="button"
+              onClick={() => {
+                setCustomerTypeFilter(tab.key);
+                const nextParams = new URLSearchParams(searchParams);
+                if (tab.key) nextParams.set('customerType', tab.key);
+                else nextParams.delete('customerType');
+                setSearchParams(nextParams, { replace: true });
+                setPage(1);
+                setIsViewModalOpen(false);
+                setIsEditModalOpen(false);
+              }}
+              className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer border ${
+                isActive
+                  ? 'bg-primary text-white border-primary shadow-md'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:text-primary'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Enquiries Table */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         {loading ? (
@@ -524,16 +558,23 @@ export const AdminEnquiriesPage = () => {
         )}
       </div>
 
-      {/* View Enquiry Modal (Read-only Full Details) */}
-      <Modal
-        isOpen={isViewModalOpen}
-        onClose={() => setIsViewModalOpen(false)}
-        title="View Enquiry Details"
-        maxWidth="max-w-2xl"
-      >
-        {viewingEnquiry && (() => {
-          const typeBadge = getTypeBadge(viewingEnquiry.enquiryType);
-          return (
+      {/* Inline View Enquiry Details Panel (directly inside Enquiry page, no popup modal) */}
+      {isViewModalOpen && viewingEnquiry && (() => {
+        const typeBadge = getTypeBadge(viewingEnquiry.enquiryType);
+        return (
+          <div className="bg-white rounded-3xl border-2 border-primary/30 shadow-md p-6 space-y-4 animate-fadeIn">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-black text-navy uppercase tracking-wide">
+                Enquiry Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsViewModalOpen(false)}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Close Panel
+              </button>
+            </div>
             <div className="space-y-4 text-xs text-darkText">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -651,6 +692,18 @@ export const AdminEnquiriesPage = () => {
               </div>
 
               <div className="pt-4 border-t flex justify-end gap-2">
+                {viewingEnquiry.status !== 'approved' && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => handleApproveEnquiry(viewingEnquiry)}
+                    isLoading={approvingId === viewingEnquiry._id}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
+                    <span>Approve &amp; Generate Quotation</span>
+                  </Button>
+                )}
                 <Button type="button" variant="secondary" onClick={() => setIsViewModalOpen(false)}>
                   Close
                 </Button>
@@ -660,18 +713,25 @@ export const AdminEnquiriesPage = () => {
                 </Button>
               </div>
             </div>
-          );
-        })()}
-      </Modal>
+          </div>
+        );
+      })()}
 
-      {/* Edit Enquiry & Reply Modal */}
-      <Modal
-        isOpen={isEditModalOpen}
-        onClose={() => setIsEditModalOpen(false)}
-        title="Edit Enquiry &amp; Dispatch Reply"
-        maxWidth="max-w-3xl"
-      >
-        {selectedEnquiry && (
+      {/* Inline Edit Enquiry & Reply Panel (directly inside Enquiry page, no popup modal) */}
+      {isEditModalOpen && selectedEnquiry && (
+        <div className="bg-white rounded-3xl border-2 border-amber-300 shadow-md p-6 space-y-4 animate-fadeIn">
+          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <h3 className="text-base font-black text-navy uppercase tracking-wide">
+              Edit Enquiry &amp; Dispatch Reply
+            </h3>
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(false)}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
+            >
+              Close Panel
+            </button>
+          </div>
           <form onSubmit={handleSaveEnquiry} className="space-y-4 text-xs text-darkText">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
@@ -880,8 +940,8 @@ export const AdminEnquiriesPage = () => {
               </Button>
             </div>
           </form>
-        )}
-      </Modal>
+        </div>
+      )}
     </div>
   );
 };
