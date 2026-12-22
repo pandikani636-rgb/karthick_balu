@@ -848,12 +848,6 @@ export const PdfCatalogViewer = ({
     setProductLocalSearch('');
   };
 
-  const handleSectionSelect = (sec) => {
-    const nextSec = !sec || sec === 'All Sections' ? 'ALL' : sec;
-    setActiveSection(nextSec);
-    if (onSectionChange) onSectionChange(nextSec);
-  };
-
   const handleCatalogAutoSearch = (e) => {
     if (e) e.preventDefault();
     const rawQuery = catalogSearchInput.trim();
@@ -1192,39 +1186,6 @@ export const PdfCatalogViewer = ({
             );
           })}
         </div>
-
-        {/* Dynamic Sections Bar inside the Catalog Box — Shows sections of the clicked PDF / Brand */}
-        {currentSections && currentSections.length > 0 && (
-          <div className="space-y-2.5 pt-3.5 border-t border-white/15 text-xs animate-fadeIn">
-            <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-300 uppercase tracking-wider">
-              <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>
-                Sections in {activePdfInfo.title || (activeBrand !== 'ALL' ? activeBrand : 'Catalog')}:
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {currentSections.map((sec) => {
-                const isSecActive =
-                  (activeSection || 'ALL').toLowerCase() === sec.toLowerCase() ||
-                  (sec === 'All Sections' && (!activeSection || activeSection === 'ALL'));
-                return (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => handleSectionSelect(sec)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                      isSecActive
-                        ? 'bg-amber-400 text-slate-950 font-black shadow-md ring-1 ring-amber-300'
-                        : 'bg-white/10 hover:bg-white/20 text-blue-100 border border-white/15'
-                    }`}
-                  >
-                    {sec}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </section>
       )}
 
@@ -1244,7 +1205,15 @@ export const PdfCatalogViewer = ({
                 <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/30 text-amber-300 flex items-center justify-center shrink-0 shadow-xs">
                   <FileSpreadsheet className="w-5 h-5" />
                 </div>
-                <div className="truncate">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activePdfInfo.url) setRightViewMode('canvas');
+                  }}
+                  disabled={!activePdfInfo.url}
+                  className="text-left truncate cursor-pointer group disabled:cursor-default"
+                  title={activePdfInfo.url ? 'Click to open Original PDF viewer' : activePdfInfo.title}
+                >
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-wider bg-white/20 text-white border border-white/30 px-2 py-0.5 rounded-full">
                       Official Manufacturer Catalog
@@ -1255,15 +1224,17 @@ export const PdfCatalogViewer = ({
                       </span>
                     )}
                   </div>
-                  <h3 className="text-sm sm:text-base font-extrabold text-white truncate mt-0.5" title={activePdfInfo.title}>
+                  <h3 className="text-sm sm:text-base font-extrabold text-white group-hover:text-amber-300 transition-colors truncate mt-0.5">
                     {activePdfInfo.title}
                   </h3>
-                  <p className="text-[11px] text-blue-100 font-mono truncate">{activePdfInfo.fileName}</p>
-                </div>
+                  <p className="text-[11px] text-blue-100 font-mono truncate underline-offset-2 group-hover:underline">
+                    {activePdfInfo.fileName || (activePdfInfo.url ? 'Click to view PDF' : '')}
+                  </p>
+                </button>
               </div>
 
-              {/* View Switcher Toggle (User PDF Download Disabled) */}
-              <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+              {/* View Switcher Toggle: Clickable Data Sheet & Original PDF */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
                 <div className="flex items-center bg-white/10 rounded-xl border border-white/20 p-1">
                   <button
                     type="button"
@@ -1290,8 +1261,70 @@ export const PdfCatalogViewer = ({
                     <span>Original PDF</span>
                   </button>
                 </div>
+                {activePdfInfo.url && (
+                  <a
+                    href={activePdfInfo.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs inline-flex items-center gap-1.5 transition-all"
+                    title="Open original PDF in full view"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Open PDF</span>
+                  </a>
+                )}
               </div>
             </div>
+
+            {/* Dynamic Section PDF Selector Bar (only PDFs uploaded by Admin matching current section) */}
+            {(() => {
+              const matchedIds = Array.isArray(catalogData?.matchedCatalogIds)
+                ? catalogData.matchedCatalogIds.map(String)
+                : null;
+              const sectionPdfs = (availableCatalogs || []).filter((c) => {
+                if (!c?.fileUrl) return false;
+                if (activeBrand === 'ALL' && activeCategory === 'ALL') return true;
+                if (matchedIds && matchedIds.length > 0) return matchedIds.includes(String(c._id));
+                const qB = activeBrand !== 'ALL' ? activeBrand.toLowerCase().trim() : '';
+                const qC = activeCategory !== 'ALL' ? activeCategory.toLowerCase().trim() : '';
+                const b = String(c.brand || '').toLowerCase();
+                const cat = String(c.categoryName || '').toLowerCase();
+                const title = String(c.title || '').toLowerCase();
+                return (!qB || b.includes(qB) || qB.includes(b) || title.includes(qB)) &&
+                  (!qC || cat.includes(qC) || title.includes(qC));
+              });
+              if (sectionPdfs.length === 0) return null;
+              return (
+                <div className="px-3 sm:px-4 py-2.5 bg-blue-50/70 border-b border-blue-100 flex items-center gap-2 overflow-x-auto">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-navy shrink-0 flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5 text-primary" />
+                    <span>PDFs ({sectionPdfs.length}):</span>
+                  </span>
+                  {sectionPdfs.map((cat) => {
+                    const isActivePdf = String(activePdfInfo.catalogId || '') === String(cat._id);
+                    return (
+                      <button
+                        key={cat._id}
+                        type="button"
+                        onClick={() => {
+                          handleOpenProductPdf(cat._id);
+                          setRightViewMode('canvas');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border inline-flex items-center gap-1 ${
+                          isActivePdf
+                            ? 'bg-primary text-white border-primary shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-primary hover:text-primary'
+                        }`}
+                        title={`Click to view PDF: ${cat.title || cat.fileName}`}
+                      >
+                        <FileText className="w-3 h-3 shrink-0" />
+                        <span>{cat.title || cat.fileName}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* In-Document Search Box (Light Theme with Search Highlighting) */}
             <div className="bg-slate-50 p-3 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">

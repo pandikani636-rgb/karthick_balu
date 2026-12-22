@@ -34,6 +34,7 @@ export const adminService = {
   // Customers
   getAllCustomers: (params) => api.get('/users/customers', { params }),
   getCustomerDetails: (id) => api.get(`/users/customers/${id}`),
+  updateCustomerProfile: (id, data) => api.put(`/users/customers/${id}`, data),
   toggleCustomerStatus: (id) => api.patch(`/users/customers/${id}/toggle-status`),
 
   // Banners
@@ -60,6 +61,7 @@ export const adminService = {
 
   // Enquiries
   getEnquiries: (params) => api.get('/enquiries', { params }),
+  updateEnquiry: (id, data) => api.put(`/enquiries/${id}`, data),
   updateEnquiryStatus: (id, data) => api.patch(`/enquiries/${id}/status`, data),
   deleteEnquiry: (id) => api.delete(`/enquiries/${id}`),
 

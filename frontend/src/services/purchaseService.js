@@ -1,6 +1,27 @@
 import api from './api';
 
 export const purchaseService = {
+  // Purchase Customers
+  getPurchaseCustomers: async (params = {}) => {
+    const res = await api.get('/purchases/customers', { params });
+    return res.data;
+  },
+
+  createPurchaseCustomer: async (data) => {
+    const res = await api.post('/purchases/customers', data);
+    return res.data;
+  },
+
+  updatePurchaseCustomer: async (id, data) => {
+    const res = await api.put(`/purchases/customers/${id}`, data);
+    return res.data;
+  },
+
+  deletePurchaseCustomer: async (id) => {
+    const res = await api.delete(`/purchases/customers/${id}`);
+    return res.data;
+  },
+
   // Suppliers
   getSuppliers: async (params = {}) => {
     const res = await api.get('/purchases/suppliers', { params });

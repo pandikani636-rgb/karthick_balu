@@ -18,7 +18,8 @@ export const BackButton = ({
 
   const handleBack = (e) => {
     e.preventDefault();
-    if (window.history.length > 2) {
+    const routerIdx = typeof window !== 'undefined' && window.history.state ? window.history.state.idx : 0;
+    if (routerIdx > 0) {
       navigate(-1);
     } else {
       navigate(fallbackPath);

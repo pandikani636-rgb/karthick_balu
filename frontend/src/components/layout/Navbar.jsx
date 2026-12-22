@@ -27,7 +27,10 @@ const CATALOG_DROPDOWN_ITEMS = [
   {
     id: 'belt',
     label: 'Belt',
-    to: '/services?brand=JK%20Fenner',
+    choices: [
+      { label: 'PIX', to: '/services?brand=PIX' },
+      { label: 'JK Fenner', to: '/services?brand=JK%20Fenner' },
+    ],
   },
   {
     id: 'chains',
@@ -74,7 +77,7 @@ export const Navbar = () => {
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
-  const [openCatalogGroups, setOpenCatalogGroups] = useState([]);
+  const [activeCatalogGroup, setActiveCatalogGroup] = useState(null);
   const [mobileCatalogGroup, setMobileCatalogGroup] = useState(null);
   const [isUserDropdownOpen, setIsUserDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
@@ -94,7 +97,7 @@ export const Navbar = () => {
   const closeCategoryDropdown = () => {
     clearDropdownCloseTimer();
     setIsCategoryDropdownOpen(false);
-    setOpenCatalogGroups([]);
+    setActiveCatalogGroup(null);
   };
 
   const handleCategoryMouseEnter = () => {
@@ -106,15 +109,15 @@ export const Navbar = () => {
     clearDropdownCloseTimer();
     dropdownCloseTimerRef.current = setTimeout(() => {
       setIsCategoryDropdownOpen(false);
-      setOpenCatalogGroups([]);
+      setActiveCatalogGroup(null);
     }, 180);
   };
 
   const handleCatalogGroupHover = (groupId) => {
-    setOpenCatalogGroups((prev) => {
-      if (prev.includes(groupId)) return prev;
+    setActiveCatalogGroup((prev) => {
+      if (prev === groupId) return prev;
       lastHoverOpenRef.current = { id: groupId, time: Date.now() };
-      return [...prev, groupId];
+      return groupId;
     });
   };
 
@@ -126,9 +129,7 @@ export const Navbar = () => {
       lastHoverOpenRef.current = { id: null, time: 0 };
       return;
     }
-    setOpenCatalogGroups((prev) =>
-      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId]
-    );
+    setActiveCatalogGroup((prev) => (prev === groupId ? null : groupId));
   };
 
   useEffect(() => {
@@ -345,18 +346,16 @@ export const Navbar = () => {
                   <span>{t('nav_home') || 'Home'}</span>
                 </NavLink>
 
-                <button
-                  type="button"
+                <NavLink
+                  to="/about"
                   onClick={() => {
                     setIsMobileMenuOpen(false);
                     closeCategoryDropdown();
-                    const footerEl = document.getElementById('footer') || document.querySelector('footer');
-                    if (footerEl) footerEl.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className={navLinkClass({ isActive: false })}
+                  className={navLinkClass}
                 >
                   <span>{t('nav_about') || 'About Us'}</span>
-                </button>
+                </NavLink>
 
                 {/* Products Catalog with 5-Category Brand Dropdown */}
                 <div
@@ -376,7 +375,7 @@ export const Navbar = () => {
                         e.stopPropagation();
                         clearDropdownCloseTimer();
                         setIsCategoryDropdownOpen((prev) => {
-                          if (prev) setOpenCatalogGroups([]);
+                          if (prev) setActiveCatalogGroup(null);
                           return !prev;
                         });
                       }}
@@ -394,10 +393,10 @@ export const Navbar = () => {
 
                   {isCategoryDropdownOpen && (
                     <div
-                      className="absolute top-full left-0 pt-1.5 w-64 z-50"
+                      className="absolute top-full left-0 pt-1.5 w-60 z-[90]"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 animate-fadeIn whitespace-normal max-h-[min(70vh,calc(100vh-10rem))] overflow-y-auto overscroll-contain">
+                      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 animate-fadeIn whitespace-normal overflow-visible">
                         <div className="space-y-1">
                           {CATALOG_DROPDOWN_ITEMS.map((item) => {
                             if (item.to) {
@@ -405,6 +404,7 @@ export const Navbar = () => {
                                 <Link
                                   key={item.id}
                                   to={item.to}
+                                  onMouseEnter={() => handleCatalogGroupHover(null)}
                                   onClick={closeCategoryDropdown}
                                   className="flex items-center justify-between w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:text-primary hover:bg-blue-50 rounded-xl transition-colors"
                                 >
@@ -417,12 +417,12 @@ export const Navbar = () => {
                               );
                             }
 
-                            const isGroupOpen = openCatalogGroups.includes(item.id);
+                            const isGroupOpen = activeCatalogGroup === item.id;
                             return (
                               <div
                                 key={item.id}
                                 onMouseEnter={() => handleCatalogGroupHover(item.id)}
-                                className="rounded-xl overflow-hidden"
+                                className="relative"
                               >
                                 <button
                                   type="button"
@@ -437,25 +437,34 @@ export const Navbar = () => {
                                     <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />
                                     <span>{item.label}</span>
                                   </span>
-                                  <ChevronDown
-                                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                                      isGroupOpen ? 'rotate-180 text-primary' : 'text-slate-400'
+                                  <ChevronRight
+                                    className={`w-3.5 h-3.5 transition-colors duration-200 ${
+                                      isGroupOpen ? 'text-primary' : 'text-slate-400'
                                     }`}
                                   />
                                 </button>
 
                                 {isGroupOpen && (
-                                  <div className="mt-1 mb-1.5 ml-4 pl-3 border-l-2 border-blue-200 space-y-0.5">
-                                    {item.choices.map((choice) => (
-                                      <Link
-                                        key={choice.label}
-                                        to={choice.to}
-                                        onClick={closeCategoryDropdown}
-                                        className="block px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-primary hover:bg-blue-50/70 rounded-lg transition-colors"
-                                      >
-                                        {choice.label}
-                                      </Link>
-                                    ))}
+                                  <div
+                                    className="absolute left-full top-0 pl-1.5 w-56 z-[100]"
+                                    onMouseEnter={() => {
+                                      clearDropdownCloseTimer();
+                                      setActiveCatalogGroup(item.id);
+                                    }}
+                                  >
+                                    <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-2 animate-fadeIn space-y-0.5">
+                                      {item.choices.map((choice) => (
+                                        <Link
+                                          key={choice.label}
+                                          to={choice.to}
+                                          onClick={closeCategoryDropdown}
+                                          className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:text-primary hover:bg-blue-50 rounded-xl transition-colors"
+                                        >
+                                          <span>{choice.label}</span>
+                                          <ChevronRight className="w-3 h-3 text-slate-300" />
+                                        </Link>
+                                      ))}
+                                    </div>
                                   </div>
                                 )}
                               </div>
@@ -467,13 +476,9 @@ export const Navbar = () => {
                   )}
                 </div>
 
-                <NavLink to="/mrp-pricing" className={navLinkClass}>
-                  <span>{t('nav_mrp_discounts') || 'MRP Discounts'}</span>
-                </NavLink>
-
                 <NavLink to="/rfq" className={navLinkClass}>
                   <FileSpreadsheet className="w-4 h-4 text-primary shrink-0" />
-                  <span>{t('nav_rfq') || 'Request RFQ'}</span>
+                  <span>{t('nav_rfq') || 'Quotation'}</span>
                 </NavLink>
 
                 <NavLink to="/ticket-booking" className={navLinkClass}>
@@ -481,18 +486,16 @@ export const Navbar = () => {
                   <span>Travel Desk</span>
                 </NavLink>
 
-                <button
-                  type="button"
+                <NavLink
+                  to="/contact"
                   onClick={() => {
                     setIsMobileMenuOpen(false);
                     closeCategoryDropdown();
-                    const footerEl = document.getElementById('footer') || document.querySelector('footer');
-                    if (footerEl) footerEl.scrollIntoView({ behavior: 'smooth' });
                   }}
-                  className={navLinkClass({ isActive: false })}
+                  className={navLinkClass}
                 >
                   <span>{t('nav_contact') || 'Contact'}</span>
-                </button>
+                </NavLink>
               </nav>
 
               {/* Moved Cart & Login Actions into the Lower Nav Bar (Sign Up removed) */}
@@ -656,17 +659,9 @@ export const Navbar = () => {
                 {t('nav_home') || 'Home'}
               </NavLink>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMobileMenuOpen(false);
-                  const footerEl = document.getElementById('footer') || document.querySelector('footer');
-                  if (footerEl) footerEl.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className={`${mobileNavLinkClass({ isActive: false })} w-full text-left`}
-              >
+              <NavLink to="/about" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
                 {t('nav_about') || 'About Us'}
-              </button>
+              </NavLink>
 
               <div className="space-y-1">
                 <NavLink to="/services" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
@@ -719,29 +714,17 @@ export const Navbar = () => {
                 </div>
               </div>
 
-              <NavLink to="/mrp-pricing" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
-                {t('nav_mrp_discounts') || 'MRP Discounts'}
-              </NavLink>
-
               <NavLink to="/rfq" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
-                {t('nav_rfq') || 'Request RFQ'}
+                {t('nav_rfq') || 'Quotation'}
               </NavLink>
 
               <NavLink to="/ticket-booking" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
                 Travel Desk (Train &amp; Flight)
               </NavLink>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setIsMobileMenuOpen(false);
-                  const footerEl = document.getElementById('footer') || document.querySelector('footer');
-                  if (footerEl) footerEl.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className={`${mobileNavLinkClass({ isActive: false })} w-full text-left`}
-              >
+              <NavLink to="/contact" onClick={() => setIsMobileMenuOpen(false)} className={mobileNavLinkClass}>
                 {t('nav_contact') || 'Contact'}
-              </button>
+              </NavLink>
             </div>
 
             <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">

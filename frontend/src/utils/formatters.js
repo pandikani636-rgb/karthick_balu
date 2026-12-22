@@ -1,7 +1,21 @@
-export const roundGstAmount = (value) => {
-  const num = Number(value) || 0;
-  const fractional = num - Math.floor(num);
-  return fractional >= 0.5 ? Math.ceil(num) : Math.floor(num);
+export const roundInvoiceAmount = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  const isNegative = num < 0;
+  const absVal = Math.abs(num);
+  const fractional = absVal - Math.floor(absVal);
+  const roundedAbs = fractional >= 0.5 ? Math.ceil(absVal) : Math.floor(absVal);
+  return isNegative ? -roundedAbs : roundedAbs;
+};
+
+export const roundGstAmount = roundInvoiceAmount;
+
+export const formatInvoiceCurrency = (amount, currencySymbol = '₹') => {
+  if (amount === undefined || amount === null || isNaN(amount)) return `${currencySymbol}0`;
+  const rounded = roundInvoiceAmount(amount);
+  return `${currencySymbol}${rounded.toLocaleString('en-IN', {
+    maximumFractionDigits: 0,
+  })}`;
 };
 
 export const formatCurrency = (amount, currencySymbol = '₹') => {

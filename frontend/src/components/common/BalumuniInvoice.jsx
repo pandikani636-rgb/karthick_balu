@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Printer, Download, FileText, Send, CheckCircle2, ShieldCheck, Mail, Phone, Image as ImageIcon, Pencil } from 'lucide-react';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatCurrency, formatDate, roundInvoiceAmount } from '../../utils/formatters';
 import { useSite } from '../../context/SiteContext';
 import { getAssetUrl } from '../../services/api';
 import { detectProductBrand, getProductImageUrl } from '../../utils/productImages';
@@ -274,10 +274,10 @@ export const BalumuniInvoice = ({
     const singleItemDoc = doc.items.length === 1;
     items = doc.items.map((it) => {
       const qty = Number(it.quantity) || 1;
-      const mrp = Number(it.mrp) || Number(it.unitPrice) || 0;
+      const mrp = roundInvoiceAmount(Number(it.mrp) || Number(it.unitPrice) || 0);
       const disc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
-      const rate = it.rate !== undefined ? Number(it.rate) : Math.round(mrp * (1 - disc / 100));
-      const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
+      const rate = it.rate !== undefined ? roundInvoiceAmount(it.rate) : roundInvoiceAmount(mrp * (1 - disc / 100));
+      const amount = it.amount !== undefined ? roundInvoiceAmount(it.amount) : roundInvoiceAmount(rate * qty);
       const description = resolveItemDescription(it);
       const itemTextBrand = detectProductBrand({
         ...it,
@@ -384,12 +384,16 @@ export const BalumuniInvoice = ({
     }));
   })();
 
-  const deliveryCharge = Number(doc.deliveryCharge) || 0;
-  const subtotal = doc.subtotal || items.reduce((acc, it) => acc + (it.amount || 0), 0);
-  const itemsAndDeliveryTotal = subtotal + deliveryCharge;
+  const deliveryCharge = roundInvoiceAmount(Number(doc.deliveryCharge) || 0);
+  const subtotal = roundInvoiceAmount(doc.subtotal || items.reduce((acc, it) => acc + (it.amount || 0), 0));
+  const itemsAndDeliveryTotal = roundInvoiceAmount(subtotal + deliveryCharge);
   const taxRate = Number(doc.taxRate) || 18;
-  const taxAmount = doc.taxAmount || Math.round((itemsAndDeliveryTotal * (taxRate / 100)) * 100) / 100;
-  const grandTotal = doc.totalAmount || Math.round((itemsAndDeliveryTotal + taxAmount) * 100) / 100;
+  const taxAmount = roundInvoiceAmount(
+    doc.taxAmount !== undefined && doc.taxAmount !== null && Number(doc.taxAmount) > 0
+      ? Number(doc.taxAmount)
+      : itemsAndDeliveryTotal * (taxRate / 100)
+  );
+  const grandTotal = roundInvoiceAmount(itemsAndDeliveryTotal + taxAmount);
 
   const paymentTerms = doc.paymentTerms || '7 DAYS CREDIT';
   const deliveryTerms = doc.deliveryTerms || 'SELF TO SRIVIL';
@@ -1059,7 +1063,7 @@ export const BalumuniInvoice = ({
     // Right: Signatory & Bank Details
     const bankRows = [
       ['Bank Name:', 'Federal bank'],
-      ['Name:', 'Balumuni And'],
+      ['Name:', 'Balumuni And Associates'],
       ['A/C No.:', '25570200001934'],
       ['IFS Code:', 'FDRL0002557'],
       ['Branch:', 'Srivilliputhur'],
@@ -1131,8 +1135,8 @@ export const BalumuniInvoice = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Action Toolbar (Hidden in Print) */}
-      <div className="flex flex-wrap justify-between items-center bg-slate-100 p-3 rounded-2xl border border-slate-300 print:hidden gap-3">
+      {/* Top Action Toolbar — Sticky/Fixed while scrolling document */}
+      <div className="sticky top-0 z-20 flex flex-wrap justify-between items-center bg-slate-100/95 backdrop-blur-sm p-3 rounded-2xl border border-slate-300 shadow-sm print:hidden gap-3">
         <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-xs font-black text-navy uppercase tracking-wider">
@@ -1570,7 +1574,7 @@ export const BalumuniInvoice = ({
               </div>
               <div className="grid grid-cols-12 p-1 pl-2">
                 <span className="col-span-5 font-bold text-slate-700">Name:</span>
-                <span className="col-span-7 font-extrabold text-slate-950">Balumuni And</span>
+                <span className="col-span-7 font-extrabold text-slate-950">Balumuni And Associates</span>
               </div>
               <div className="grid grid-cols-12 p-1 pl-2">
                 <span className="col-span-5 font-bold text-slate-700">A/C No.:</span>

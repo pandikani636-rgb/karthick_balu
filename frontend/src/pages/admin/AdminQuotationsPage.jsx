@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileSpreadsheet,
   CheckCircle,
@@ -37,7 +38,7 @@ import { QuotationExcelViewer } from '../../components/common/QuotationExcelView
 import { EditQuotationModal } from '../../components/common/EditQuotationModal';
 import { Pagination } from '../../components/common/Pagination';
 import { ProductsTableDropdown } from '../../components/common/ProductsTableDropdown';
-import { formatCurrency, formatDateTime, formatDate } from '../../utils/formatters';
+import { formatCurrency, formatInvoiceCurrency, formatDateTime, formatDate, roundInvoiceAmount } from '../../utils/formatters';
 import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 
 export const AdminQuotationsPage = () => {
@@ -686,10 +687,10 @@ export const AdminQuotationsPage = () => {
           </div>
           <h2 className="text-xl font-black text-navy uppercase tracking-wide mt-1 flex items-center gap-2">
             <FileSpreadsheet className="w-5 h-5 text-primary" />
-            <span>CUSTOMER QUOTATION & RFQ MANAGEMENT CENTER</span>
+            <span>ENQUIRY MANAGEMENT &amp; QUOTATIONS</span>
           </h2>
           <p className="text-xs text-secondaryText mt-1">
-            Review customer quotations, assign sequential ENQ numbers, edit quotation details, inspect customer images, and generate official GST invoices.
+            Review submitted enquiries, approve to automatically generate quotations and send email notifications, edit details, and generate invoices.
           </p>
         </div>
 
@@ -847,7 +848,18 @@ export const AdminQuotationsPage = () => {
 
                           {/* Client / Company */}
                           <td className="py-3.5 px-4">
-                            <p className="font-bold text-darkText text-sm group-hover:text-primary transition-colors">{q.name}</p>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-bold text-darkText text-sm group-hover:text-primary transition-colors">{q.name}</p>
+                              <span
+                                className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${
+                                  q.customerType === 'existing'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                {q.customerType === 'existing' ? 'Existing Customer' : 'New Customer'}
+                              </span>
+                            </div>
                             <p className="text-[11px] text-secondaryText">
                               {q.companyName ? `${q.companyName} • ` : ''}{q.phone || q.email}
                             </p>
@@ -863,9 +875,9 @@ export const AdminQuotationsPage = () => {
                             <ProductsTableDropdown quotation={q} />
                           </td>
 
-                          {/* Total Amount */}
+                          {/* Total Amount (rounded integer, no decimals) */}
                           <td className="py-3.5 px-4 text-right font-mono font-black text-navy text-sm">
-                            {totalAmt > 0 ? formatCurrency(totalAmt) : 'Best Wholesale'}
+                            {totalAmt > 0 ? formatInvoiceCurrency(totalAmt) : 'Best Wholesale'}
                           </td>
 
                           {/* Status */}
@@ -1170,90 +1182,97 @@ export const AdminQuotationsPage = () => {
         </div>
       )}
 
-      {/* VIEW MODAL: BALUMUNI INVOICE, QUOTATION & EXCEL FORMAT VIEW */}
-      {viewingQuotation && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-fadeIn">
-          <div className={`relative w-full ${viewMode === 'excel' ? 'max-w-6xl' : 'max-w-4xl'} my-auto`}>
-            {/* View Mode Switcher Header */}
-            <div className="bg-slate-900 text-white px-6 py-3 rounded-t-3xl flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 print:hidden">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="text-xs font-black uppercase tracking-wider text-amber-400">
-                  DOCUMENT VIEWER:
-                </span>
-                <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('quotation')}
-                    className={`px-3 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer ${
-                      viewMode === 'quotation'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    QUOTATION PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('excel')}
-                    className={`px-3 py-1 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 cursor-pointer ${
-                      viewMode === 'excel'
-                        ? 'bg-[#217346] text-white'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>EXCEL FORMAT VIEW</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!viewingQuotation.invoiceGenerated) {
-                        handleGenerateInvoice(viewingQuotation._id);
-                      } else {
-                        setViewMode('invoice');
-                      }
-                    }}
-                    className={`px-3 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer ${
-                      viewMode === 'invoice'
-                        ? 'bg-emerald-600 text-white'
-                        : 'text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    INVOICE (FROM / TO)
-                  </button>
+      {/* VIEW MODAL: BALUMUNI INVOICE, QUOTATION & EXCEL FORMAT VIEW (Portal + Fixed Header + Independent Scroll) */}
+      {viewingQuotation &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[200] flex items-start justify-center pt-4 sm:pt-6 pb-4 px-2 sm:px-4 bg-slate-950/80 backdrop-blur-md animate-fadeIn print:p-0 print:bg-white">
+            <div className={`relative w-full ${viewMode === 'excel' ? 'max-w-6xl' : 'max-w-5xl'} max-h-[94vh] flex flex-col bg-white rounded-3xl shadow-2xl overflow-hidden print:max-h-none print:shadow-none print:rounded-none`}>
+              {/* Fixed View Mode Switcher Header */}
+              <div className="bg-slate-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 shrink-0 print:hidden">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-xs font-black uppercase tracking-wider text-amber-400">
+                    DOCUMENT VIEWER:
+                  </span>
+                  <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('quotation')}
+                      className={`px-3 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer ${
+                        viewMode === 'quotation'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      QUOTATION PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('excel')}
+                      className={`px-3 py-1 rounded-lg text-xs font-black transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        viewMode === 'excel'
+                          ? 'bg-[#217346] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>EXCEL FORMAT VIEW</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!viewingQuotation.invoiceGenerated) {
+                          handleGenerateInvoice(viewingQuotation._id);
+                        } else {
+                          setViewMode('invoice');
+                        }
+                      }}
+                      className={`px-3 py-1 rounded-lg text-xs font-black transition-colors cursor-pointer ${
+                        viewMode === 'invoice'
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      INVOICE (FROM / TO)
+                    </button>
+                  </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setViewingQuotation(null)}
+                  className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Close document viewer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setViewingQuotation(null)}
-                className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              {/* Independently Scrollable Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 bg-slate-50/60 print:p-0 print:overflow-visible">
+                {viewMode === 'excel' ? (
+                  <QuotationExcelViewer
+                    data={viewingQuotation}
+                    mode={viewingQuotation.invoiceGenerated ? 'invoice' : 'quotation'}
+                    onClose={() => setViewingQuotation(null)}
+                    onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
+                    onSendEmail={() => handleSendEmail(viewingQuotation)}
+                  />
+                ) : (
+                  <BalumuniInvoice
+                    data={viewingQuotation}
+                    mode={viewMode}
+                    onClose={() => setViewingQuotation(null)}
+                    onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
+                    onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}
+                    onEdit={() => handleOpenEditModal(viewingQuotation, viewMode === 'invoice' ? 'invoice' : 'quotation')}
+                  />
+                )}
+              </div>
             </div>
-
-            {viewMode === 'excel' ? (
-              <QuotationExcelViewer
-                data={viewingQuotation}
-                mode={viewingQuotation.invoiceGenerated ? 'invoice' : 'quotation'}
-                onClose={() => setViewingQuotation(null)}
-                onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
-                onSendEmail={() => handleSendEmail(viewingQuotation)}
-              />
-            ) : (
-              <BalumuniInvoice
-                data={viewingQuotation}
-                mode={viewMode}
-                onClose={() => setViewingQuotation(null)}
-                onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
-                onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}
-                onEdit={() => handleOpenEditModal(viewingQuotation, viewMode === 'invoice' ? 'invoice' : 'quotation')}
-              />
-            )}
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* MANUAL INVOICE GENERATION MODAL */}
       <Modal

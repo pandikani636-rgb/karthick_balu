@@ -277,7 +277,7 @@ export const generatePurchaseInvoicePdf = (invoice, download = true) => {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(...grayColor);
-  doc.text('This is an official computer-generated Material Purchase & Inward Document of Balumuni and Associates.', pageWidth / 2, pageHeight - 10, { align: 'center' });
+  doc.text('This is an official computer-generated Invoice Purchase & Inward Document of Balumuni and Associates.', pageWidth / 2, pageHeight - 10, { align: 'center' });
 
   // Save or return
   if (download) {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import { NavLink, Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -7,7 +7,6 @@ import {
   Package,
   CalendarCheck,
   Users,
-  CreditCard,
   Image as ImageIcon,
   TicketPercent,
   MessageSquare,
@@ -19,7 +18,6 @@ import {
   FileUp,
   FileCheck,
   Languages,
-  ShieldCheck,
   ChevronRight,
   ShoppingBag,
   Ticket,
@@ -28,68 +26,162 @@ import {
   HardHat,
   Lock,
   Receipt,
+  Percent,
+  ClipboardList,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggle }) => {
-  const { logout, user } = useAuth();
+  const { logout } = useAuth();
   const { isTamil, toggleLanguage, t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const currentTab = new URLSearchParams(location.search).get('tab');
+  const currentCustomerType = new URLSearchParams(location.search).get('customerType');
+
+  const [hoveredMenuId, setHoveredMenuId] = useState(null);
+  const [flyoutTop, setFlyoutTop] = useState(0);
+  const closeTimerRef = useRef(null);
 
   const handleLogout = () => {
     logout();
     navigate('/login');
   };
 
-  const navGroups = [
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openFlyout = (menuId, e) => {
+    clearCloseTimer();
+    if (e?.currentTarget) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setFlyoutTop(Math.min(rect.top, Math.max(80, window.innerHeight - 220)));
+    }
+    setHoveredMenuId(menuId);
+  };
+
+  const scheduleCloseFlyout = () => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setHoveredMenuId(null);
+    }, 180);
+  };
+
+  const primaryMenuItems = [
     {
-      groupTitle: 'Core Operations & Orders',
+      id: 'dashboard',
+      label: 'Dashboard View',
+      to: '/admin',
+      icon: LayoutDashboard,
+      end: true,
+    },
+    {
+      id: 'enquiry',
+      label: 'Enquiry',
+      to: '/admin/enquiries',
+      icon: MessageSquare,
+      children: [
+        { label: 'New Customer', to: '/admin/enquiries?customerType=new' },
+        { label: 'Existing Customer', to: '/admin/enquiries?customerType=existing' },
+      ],
+    },
+    {
+      id: 'enquiry_management',
+      label: 'Enquiry Management',
+      to: '/admin/quotations',
+      icon: ClipboardList,
+    },
+    {
+      id: 'invoice',
+      label: 'Invoice',
+      to: '/admin/invoices',
+      icon: Receipt,
+    },
+    {
+      id: 'discount',
+      label: 'Discount',
+      to: '/admin/customers',
+      icon: Percent,
+      children: [
+        { label: 'Customer Directory of Pricing', to: '/admin/customers' },
+        { label: 'Coupons & Deals', to: '/admin/coupons' },
+      ],
+    },
+    {
+      id: 'gears',
+      label: 'Shanthi Gears and Vignesh Gears',
+      to: '/admin/santhi-gears',
+      icon: Briefcase,
+      children: [
+        { label: 'Shanthi Gears Page', to: '/admin/santhi-gears' },
+        { label: 'Vignesh Gears Page', to: '/admin/vignesh-gears' },
+      ],
+    },
+    {
+      id: 'popups',
+      label: 'Popups',
+      to: '/admin/advertisements',
+      icon: Sparkles,
+    },
+    {
+      id: 'scrap',
+      label: 'Scrap Materials',
+      to: '/admin/scrap-prices',
+      icon: TrendingUp,
+    },
+    {
+      id: 'tickets',
+      label: 'Ticket Bookings',
+      to: '/admin/ticket-bookings',
+      icon: Ticket,
+    },
+    {
+      id: 'insurance',
+      label: 'Labour Insurance',
+      to: '/admin/labour-insurance',
+      icon: HardHat,
+    },
+  ];
+
+  const secondaryGroups = [
+    {
+      groupTitle: 'Purchases, Orders & Catalogs',
       items: [
-        { label: t('admin_dashboard') || 'Overview', to: '/admin', icon: LayoutDashboard, end: true },
-        { label: t('admin_orders') || 'Orders & Invoices', to: '/admin/bookings', icon: CalendarCheck },
-        { label: t('admin_quotations') || 'Quotations & RFQs', to: '/admin/quotations', icon: FileCheck },
-        { label: 'Customer Invoices', to: '/admin/invoices', icon: Receipt },
+        { label: 'Invoice Purchase', to: '/admin/purchases', icon: ShoppingBag },
+        { label: t('admin_orders') || 'Orders & Bookings', to: '/admin/bookings', icon: CalendarCheck },
         { label: t('admin_pdf_catalog') || 'PDF Catalog Import', to: '/admin/pdf-catalog', icon: FileUp },
         { label: 'Admin Private Files (Internal)', to: '/admin/pdf-catalog?tab=admin_only', icon: Lock },
         { label: 'Products & Bearings', to: '/admin/services', icon: Briefcase },
-        { label: t('admin_customers') || 'Customers & Rates', to: '/admin/customers', icon: Users },
-        { label: 'Ticket Bookings', to: '/admin/ticket-bookings', icon: Ticket },
-        { label: 'Labour Insurance', to: '/admin/labour-insurance', icon: HardHat },
-        { label: 'Material Purchases', to: '/admin/purchases', icon: ShoppingBag },
-        { label: 'Transactions', to: '/admin/payments', icon: CreditCard },
-      ],
-    },
-    {
-      groupTitle: 'Catalog & Inventory Data',
-      items: [
         { label: 'Categories', to: '/admin/categories', icon: Layers },
         { label: 'Packages & Tiers', to: '/admin/packages', icon: Package },
-        { label: 'Scrap Price Table', to: '/admin/scrap-prices', icon: TrendingUp },
       ],
     },
     {
-      groupTitle: 'Growth & System Settings',
+      groupTitle: 'System & Settings',
       items: [
         { label: t('admin_reports') || 'Reports & Exports', to: '/admin/reports', icon: FileSpreadsheet },
         { label: 'Hero Banners', to: '/admin/banners', icon: ImageIcon },
-        { label: 'Popup Advertisements', to: '/admin/advertisements', icon: Sparkles },
-        { label: 'Coupons & Deals', to: '/admin/coupons', icon: TicketPercent },
-        { label: 'Enquiries & Leads', to: '/admin/enquiries', icon: MessageSquare },
         { label: 'FAQs & Content', to: '/admin/content', icon: HelpCircle },
         { label: 'Platform Settings', to: '/admin/settings', icon: Settings },
       ],
     },
-    {
-      groupTitle: 'Dedicated Business Pages',
-      items: [
-        { label: 'Santhi Gears Page', to: '/admin/santhi-gears', icon: Briefcase },
-        { label: 'Vignesh Gears Page', to: '/admin/vignesh-gears', icon: Briefcase },
-      ],
-    },
   ];
+
+  const activeFlyoutItem = primaryMenuItems.find((item) => item.id === hoveredMenuId && item.children?.length);
+
+  const isPrimaryItemActive = (item) => {
+    if (item.id === 'dashboard') return location.pathname === '/admin';
+    if (item.id === 'enquiry') return location.pathname === '/admin/enquiries';
+    if (item.id === 'enquiry_management') return location.pathname === '/admin/quotations';
+    if (item.id === 'discount') return location.pathname === '/admin/customers' || location.pathname === '/admin/coupons';
+    if (item.id === 'gears') return location.pathname === '/admin/santhi-gears' || location.pathname === '/admin/vignesh-gears';
+    return location.pathname === item.to;
+  };
 
   return (
     <aside
@@ -127,17 +219,80 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
       </div>
 
       {/* Navigation Groups List */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-6">
-        {navGroups.map((group, groupIdx) => (
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-4 space-y-5">
+        {/* Primary Ordered Menu */}
+        <div className="space-y-0.5">
+          {!isCollapsed && (
+            <p className="px-3 pb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              Main Menu
+            </p>
+          )}
+          {primaryMenuItems.map((item) => {
+            const Icon = item.icon;
+            const active = isPrimaryItemActive(item);
+            const hasChildren = Boolean(item.children?.length);
+
+            return (
+              <div
+                key={item.id}
+                onMouseEnter={(e) => hasChildren ? openFlyout(item.id, e) : setHoveredMenuId(null)}
+                onMouseLeave={hasChildren ? scheduleCloseFlyout : undefined}
+                className="relative"
+              >
+                <NavLink
+                  to={item.to}
+                  end={item.end}
+                  onClick={() => {
+                    setHoveredMenuId(null);
+                    if (onCloseMobile) onCloseMobile();
+                  }}
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-200 group ${
+                    active
+                      ? 'bg-blue-600/90 text-white shadow-md shadow-blue-600/20 font-bold border-l-4 border-accent'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                  } ${isCollapsed ? 'justify-center px-0 h-10' : ''}`}
+                  title={isCollapsed ? item.label : undefined}
+                >
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0 text-accent group-hover:scale-110 transition-transform" />
+                    {!isCollapsed && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!isCollapsed && hasChildren && (
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-300 shrink-0" />
+                  )}
+                </NavLink>
+
+                {/* Mobile inline submenu fallback only when drawer is open on mobile */}
+                {isMobileOpen && hasChildren && (
+                  <div className="md:hidden pl-9 pr-2 py-1 space-y-0.5">
+                    {item.children.map((child) => (
+                      <Link
+                        key={child.to}
+                        to={child.to}
+                        onClick={() => {
+                          if (onCloseMobile) onCloseMobile();
+                        }}
+                        className="block px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-slate-800/70"
+                      >
+                        • {child.label}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Secondary Tools Groups */}
+        {secondaryGroups.map((group, groupIdx) => (
           <div key={groupIdx} className="space-y-1">
             {!isCollapsed && (
               <p className="px-3 pb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
                 {group.groupTitle}
               </p>
             )}
-            {isCollapsed && groupIdx > 0 && (
-              <div className="w-8 h-px bg-slate-800 mx-auto my-2" />
-            )}
+            {isCollapsed && <div className="w-8 h-px bg-slate-800 mx-auto my-2" />}
 
             <div className="space-y-0.5">
               {group.items.map((item) => {
@@ -171,9 +326,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
                     title={isCollapsed ? item.label : undefined}
                   >
                     <Icon className="w-4 h-4 shrink-0 text-accent group-hover:scale-110 transition-transform" />
-                    {!isCollapsed && (
-                      <span className="truncate">{item.label}</span>
-                    )}
+                    {!isCollapsed && <span className="truncate">{item.label}</span>}
                   </NavLink>
                 );
               })}
@@ -181,6 +334,50 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
           </div>
         ))}
       </div>
+
+      {/* Horizontal Side Flyout Popup Submenu (Desktop Hover) */}
+      {activeFlyoutItem && (
+        <div
+          onMouseEnter={clearCloseTimer}
+          onMouseLeave={scheduleCloseFlyout}
+          style={{ top: `${flyoutTop}px` }}
+          className={`hidden md:block fixed z-[120] pl-2 ${
+            isCollapsed ? 'left-20' : 'left-64'
+          }`}
+        >
+          <div className="w-60 rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-2 space-y-1 animate-fadeIn">
+            <p className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300 border-b border-slate-800">
+              {activeFlyoutItem.label}
+            </p>
+            {activeFlyoutItem.children.map((child) => {
+              const isChildActive =
+                child.to.includes('customerType=new')
+                  ? location.pathname === '/admin/enquiries' && currentCustomerType === 'new'
+                  : child.to.includes('customerType=existing')
+                  ? location.pathname === '/admin/enquiries' && currentCustomerType === 'existing'
+                  : location.pathname === child.to;
+              return (
+                <Link
+                  key={child.to}
+                  to={child.to}
+                  onClick={() => {
+                    setHoveredMenuId(null);
+                    if (onCloseMobile) onCloseMobile();
+                  }}
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                    isChildActive
+                      ? 'bg-blue-600 text-white font-bold'
+                      : 'text-slate-200 hover:bg-slate-800 hover:text-amber-300'
+                  }`}
+                >
+                  <span>{child.label}</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Footer Area: Public Link, Language Toggle, and Log Out - Fixed & Prominent */}
       <div className="p-3 border-t border-slate-800 bg-slate-950 shadow-xl space-y-2 shrink-0 sticky bottom-0 z-20">

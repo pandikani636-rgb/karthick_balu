@@ -65,38 +65,17 @@ export const AdminDashboardOverview = () => {
     fetchDashboard();
   }, []);
 
-  const enquiriesLineData =
-    charts?.monthlyEnquiries && charts.monthlyEnquiries.some((m) => m.enquiries > 0)
-      ? charts.monthlyEnquiries
-      : charts?.monthlyRevenue && charts.monthlyRevenue.length > 0
-      ? charts.monthlyRevenue.map((m) => ({ name: m.name, enquiries: m.enquiries || m.orders || 1 }))
-      : [
-          { name: 'Jun 2026', enquiries: 4 },
-          { name: 'Jul 2026', enquiries: 7 },
-          { name: 'Aug 2026', enquiries: 11 },
-          { name: 'Sep 2026', enquiries: 9 },
-          { name: 'Oct 2026', enquiries: 16 },
-          { name: 'Nov 2026', enquiries: 21 },
-        ];
+  const enquiriesLineData = charts?.monthlyEnquiries || [];
 
-  const completedCircleData =
-    charts?.enquiryCompletionCircle && charts.enquiryCompletionCircle.some((c) => c.value > 0)
-      ? charts.enquiryCompletionCircle
-      : [
-          { name: 'Completed Enquiries', value: 18, color: '#10B981' },
-          { name: 'Pending / In Progress', value: 6, color: '#F59E0B' },
-        ];
+  const completedCircleData = charts?.enquiryCompletionCircle || [];
 
-  const productCircleData =
-    charts?.productEnquiryDistribution?.length > 0
-      ? charts.productEnquiryDistribution
-      : [
-          { name: 'PIX Belts', value: 14, color: '#F59E0B' },
-          { name: 'Fenner Belts', value: 9, color: '#EF4444' },
-          { name: 'NBC Bearings', value: 8, color: '#10B981' },
-          { name: 'SKF Bearings', value: 6, color: '#3B82F6' },
-          { name: 'Timken Bearings', value: 5, color: '#F97316' },
-        ];
+  const productCircleData = charts?.productEnquiryDistribution || [];
+
+  const enquiryCategoryData = charts?.enquiryCategoryDistribution || [];
+  const totalEnquiriesReceived =
+    charts?.totalEnquiriesAllTime ??
+    overview?.summary?.totalEnquiries ??
+    enquiryCategoryData.reduce((acc, c) => acc + (c.count || 0), 0);
 
   if (loading) {
     return (
@@ -181,10 +160,17 @@ export const AdminDashboardOverview = () => {
             {summary.cancelledBookings || 0} ({formatCurrency(summary.totalRefunds || 0)})
           </p>
         </div>
-        <div className="p-2">
-          <span className="text-secondaryText">Customer Enquiries:</span>
+        <Link
+          to="/admin/enquiries"
+          className="block p-2 rounded-xl hover:bg-blue-50/70 transition-colors group"
+          title="View, edit & reply to customer enquiries"
+        >
+          <span className="text-secondaryText group-hover:text-primary font-medium flex items-center justify-between gap-1">
+            <span>Customer Enquiries:</span>
+            <ArrowRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+          </span>
           <p className="font-extrabold text-navy text-lg">{summary.totalEnquiries || 0}</p>
-        </div>
+        </Link>
       </div>
 
       {/* 3. Recharts Visual Analytics */}
@@ -413,6 +399,128 @@ export const AdminDashboardOverview = () => {
         </div>
       </div>
 
+      {/* 3.2 Total Enquiries & All 5 Enquiry Categories Analytics (Live Database Data) */}
+      <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div>
+            <h3 className="font-black text-lg text-navy flex items-center gap-2">
+              <MessageSquare className="w-5 h-5 text-primary" />
+              <span>Enquiry Analytics — All 5 Categories</span>
+            </h3>
+            <p className="text-xs text-secondaryText mt-0.5">
+              Live database breakdown of all received enquiries across the 5 enquiry types
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="px-4 py-2 rounded-2xl bg-blue-50 border border-blue-200 text-center">
+              <span className="text-[10px] font-black uppercase tracking-wider text-primary block">
+                Total Enquiries Received
+              </span>
+              <span className="text-2xl font-black text-navy font-mono">{totalEnquiriesReceived}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Category-wise count cards (all 5 categories always represented) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {enquiryCategoryData.map((cat) => (
+            <div
+              key={cat.key}
+              className="p-3.5 rounded-2xl border bg-slate-50/70 space-y-1 transition-all hover:shadow-sm"
+              style={{ borderColor: `${cat.color}45` }}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
+                <span className="text-[11px] font-bold text-slate-700 truncate">{cat.name}</span>
+              </div>
+              <p className="text-2xl font-black font-mono" style={{ color: cat.color }}>
+                {cat.count}
+              </p>
+              <p className="text-[10px] font-semibold text-slate-500">
+                {totalEnquiriesReceived > 0
+                  ? `${((cat.count / totalEnquiriesReceived) * 100).toFixed(1)}% of total`
+                  : '0% of total'}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {/* Bar Chart + Pie Chart side-by-side */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 bg-slate-50/60 rounded-2xl p-4 border border-slate-100">
+            <h4 className="font-bold text-sm text-navy mb-1">Enquiry Count by Category (Bar Chart)</h4>
+            <p className="text-[11px] text-secondaryText mb-3">Real-time database records per category</p>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={enquiryCategoryData} margin={{ top: 8, right: 16, left: 0, bottom: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <XAxis
+                    dataKey="name"
+                    stroke="#64748B"
+                    fontSize={10}
+                    interval={0}
+                    angle={-12}
+                    textAnchor="end"
+                    height={50}
+                  />
+                  <YAxis stroke="#64748B" fontSize={11} allowDecimals={false} />
+                  <Tooltip
+                    formatter={(val) => [`${val} Enquiries`, 'Count']}
+                    contentStyle={{ borderRadius: '12px', fontSize: '12px' }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar dataKey="count" name="Enquiries" radius={[8, 8, 0, 0]} maxBarSize={56}>
+                    {enquiryCategoryData.map((entry) => (
+                      <Cell key={`bar-${entry.key}`} fill={entry.color} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-slate-50/60 rounded-2xl p-4 border border-slate-100">
+            <h4 className="font-bold text-sm text-navy mb-1">Category Distribution (Pie Chart)</h4>
+            <p className="text-[11px] text-secondaryText mb-3">Proportion of all 5 enquiry types</p>
+            <div className="h-64 w-full">
+              {enquiryCategoryData.some((c) => c.value > 0) ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={enquiryCategoryData.filter((c) => c.value > 0)}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="48%"
+                      outerRadius={78}
+                      innerRadius={40}
+                      paddingAngle={3}
+                      label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
+                      fontSize={11}
+                    >
+                      {enquiryCategoryData
+                        .filter((c) => c.value > 0)
+                        .map((entry) => (
+                          <Cell key={`cat-pie-${entry.key}`} fill={entry.color} />
+                        ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(val, name) => [`${val} Enquiries`, name]}
+                      contentStyle={{ borderRadius: '12px', fontSize: '12px' }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-xs text-secondaryText">
+                  No enquiries recorded in database yet.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* 4. Recent Bookings & Registered Customers Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Recent Bookings */}
@@ -495,6 +603,94 @@ export const AdminDashboardOverview = () => {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* 5. Recent User Enquiries */}
+      <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-base text-navy flex items-center gap-2">
+              <MessageSquare className="w-4 h-4 text-primary" />
+              <span>Recent User Enquiries</span>
+            </h3>
+            <p className="text-xs text-secondaryText">
+              Latest contact enquiries, RFQs, and requests submitted from the user side
+            </p>
+          </div>
+          <Link to="/admin/enquiries" className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1">
+            <span>Manage All Enquiries</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {overview?.recentEnquiries && overview.recentEnquiries.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-navy font-bold">
+                  <th className="py-2.5 px-3">Customer</th>
+                  <th className="py-2.5 px-3">Type</th>
+                  <th className="py-2.5 px-3">Subject &amp; Message</th>
+                  <th className="py-2.5 px-3 text-center">Status</th>
+                  <th className="py-2.5 px-3">Date</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {overview.recentEnquiries.map((enq) => (
+                  <tr key={enq._id} className="hover:bg-slate-50/50">
+                    <td className="py-2.5 px-3">
+                      <p className="font-bold text-darkText">{enq.name}</p>
+                      <p className="text-[11px] text-secondaryText">{enq.email}</p>
+                      {enq.phone && <p className="text-[10px] text-slate-400">{enq.phone}</p>}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border bg-slate-50 text-slate-700 border-slate-200">
+                        {(enq.enquiryType || 'general').replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 max-w-xs">
+                      <p className="font-semibold text-navy line-clamp-1">{enq.subject}</p>
+                      <p className="text-[11px] text-secondaryText line-clamp-1">{enq.message}</p>
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${getStatusBadgeClass(
+                          enq.status
+                        )}`}
+                      >
+                        {(enq.status || 'new').replace('_', ' ')}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-secondaryText whitespace-nowrap">
+                      {formatDate(enq.createdAt)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          to={`/admin/enquiries?view=${enq._id}`}
+                          className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-primary font-bold text-[11px] border border-blue-200 transition-colors"
+                        >
+                          View
+                        </Link>
+                        <Link
+                          to={`/admin/enquiries?edit=${enq._id}`}
+                          className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold text-[11px] border border-amber-200 transition-colors"
+                        >
+                          Edit
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="py-8 text-center text-xs text-secondaryText bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+            No user enquiries received yet.
+          </div>
+        )}
       </div>
     </div>
   );

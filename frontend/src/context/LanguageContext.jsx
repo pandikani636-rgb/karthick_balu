@@ -7,8 +7,7 @@ const translations = {
     // Navigation
     nav_home: 'Home',
     nav_products: 'Products Catalog',
-    nav_mrp_discounts: 'MRP Discounts',
-    nav_rfq: 'Request RFQ',
+    nav_rfq: 'Quotation',
     nav_about: 'About Us',
     nav_contact: 'Contact',
     nav_admin: 'Admin Control',
@@ -69,8 +68,7 @@ const translations = {
     // Navigation
     nav_home: 'முகப்பு',
     nav_products: 'தயாரிப்புகள் பட்டியல்',
-    nav_mrp_discounts: 'தள்ளுபடி விலைப்பட்டியல்',
-    nav_rfq: 'விலைப்புள்ளி கோரிக்கை (RFQ)',
+    nav_rfq: 'விலைப்புள்ளி',
     nav_about: 'எங்களை பற்றி',
     nav_contact: 'தொடர்பு கொள்ள',
     nav_admin: 'நிர்வாக மையம்',

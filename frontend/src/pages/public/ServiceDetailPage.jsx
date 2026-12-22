@@ -1101,7 +1101,7 @@ export const ServiceDetailPage = () => {
               Live Wholesale Pricing Engine
             </span>
             <h2 className="text-2xl sm:text-3xl font-black text-navy leading-tight">
-              Instant MRP Discount &amp; Savings Calculator
+              Instant Discount &amp; Savings Calculator
             </h2>
             <p className="text-slate-600 text-xs sm:text-sm leading-relaxed font-medium">
               Test any official price list MRP across our brands. See your exact net B2B wholesale rate with our guaranteed 45% - 48% discount schedule (or flat 10% on SKF Genuine) and zero shipping fees.

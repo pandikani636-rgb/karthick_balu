@@ -22,8 +22,7 @@ const DEFAULT_QUICK_LINKS = [
   { label: 'Explore Products', url: '/services', isHighlighted: false, iconType: 'default' },
   { label: 'Travel Desk (Train/Flight)', url: '/ticket-booking', isHighlighted: true, iconType: 'travel' },
   { label: 'Labour Insurance', url: '/labour-insurance', isHighlighted: true, iconType: 'insurance' },
-  { label: 'MRP Price List & Discounts', url: '/mrp-pricing', isHighlighted: true, iconType: 'default' },
-  { label: 'Request RFQ', url: '/rfq', isHighlighted: true, iconType: 'default' },
+  { label: 'Quotation', url: '/rfq', isHighlighted: true, iconType: 'default' },
   { label: 'About Our Mission', url: '/about', isHighlighted: false, iconType: 'default' },
   { label: 'Contact & Support', url: '/contact', isHighlighted: false, iconType: 'default' },
 ];
@@ -89,8 +88,29 @@ export const Footer = () => {
       : img
   );
 
-  // Quick Links
-  const quickLinks = isInitialized ? settings?.footerQuickLinks || [] : DEFAULT_QUICK_LINKS;
+  // Quick Links (normalize legacy DB values: remove MRP Discount links, rename Request RFQ -> Quotation, fix broken relative paths)
+  const rawQuickLinks = isInitialized ? settings?.footerQuickLinks || [] : DEFAULT_QUICK_LINKS;
+  const quickLinks = (rawQuickLinks.length > 0 ? rawQuickLinks : DEFAULT_QUICK_LINKS)
+    .filter((l) => {
+      const label = String(l.label || '').toLowerCase();
+      const url = String(l.url || '').toLowerCase();
+      if (label.includes('mrp discount') || label.includes('mrp price') || url === '/mrp-pricing' || url === '/price-list') {
+        return false;
+      }
+      return true;
+    })
+    .map((l) => {
+      let label = String(l.label || '');
+      let url = String(l.url || '/').trim() || '/';
+      if (/request\s*rfq/i.test(label)) {
+        label = 'Quotation';
+        url = '/rfq';
+      }
+      if (!/^(https?:\/\/|mailto:|tel:|\/)/i.test(url)) {
+        url = `/${url}`;
+      }
+      return { ...l, label, url };
+    });
 
   // Extra Custom Sections
   const extraSections = settings?.footerExtraSections || [];

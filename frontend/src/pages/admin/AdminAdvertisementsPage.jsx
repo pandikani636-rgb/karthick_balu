@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Sparkles,
   Plus,
@@ -10,8 +11,12 @@ import {
   ExternalLink,
   Power,
   Image as ImageIcon,
+  X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { adminService } from '../../services/adminService';
+import { getAssetUrl } from '../../services/api';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Spinner } from '../../components/common/Spinner';
@@ -32,15 +37,32 @@ export const AdminAdvertisementsPage = () => {
     content: '',
     badgeText: 'Limited Period Deal',
     imageUrl: '/banners/img2.png',
+    images: ['/banners/img2.png'],
     linkUrl: '/rfq',
     ctaText: 'Claim Offer Now',
     priority: 10,
     isActive: true,
   };
   const [formData, setFormData] = useState(initialForm);
+  const [newImageUrlInput, setNewImageUrlInput] = useState('');
 
   // Preview Modal state
   const [previewAd, setPreviewAd] = useState(null);
+  const [previewSlide, setPreviewSlide] = useState(0);
+
+  useEffect(() => {
+    if (!previewAd) return;
+    const imgs = Array.isArray(previewAd.images) && previewAd.images.length > 0
+      ? previewAd.images
+      : previewAd.imageUrl
+      ? [previewAd.imageUrl]
+      : [];
+    if (imgs.length <= 1) return;
+    const timer = setInterval(() => {
+      setPreviewSlide((prev) => (prev + 1) % imgs.length);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [previewAd]);
 
   const fetchAds = async () => {
     setLoading(true);
@@ -67,55 +89,103 @@ export const AdminAdvertisementsPage = () => {
 
   const handleOpenEdit = (ad) => {
     setEditingId(ad._id);
+    const adImages = Array.isArray(ad.images) && ad.images.length > 0
+      ? ad.images
+      : ad.imageUrl
+      ? [ad.imageUrl]
+      : [];
     setFormData({
       title: ad.title,
       content: ad.content || '',
       badgeText: ad.badgeText || 'Limited Period Deal',
-      imageUrl: ad.imageUrl,
+      imageUrl: adImages[0] || ad.imageUrl || '',
+      images: adImages,
       linkUrl: ad.linkUrl || '/rfq',
       ctaText: ad.ctaText || 'Claim Offer Now',
       priority: ad.priority || 1,
       isActive: Boolean(ad.isActive),
     });
+    setNewImageUrlInput('');
     setIsModalOpen(true);
   };
 
   const handleImageFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const data = new FormData();
-    data.append('image', file);
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
 
     setUploadingImage(true);
     try {
-      const res = await adminService.uploadImage(data);
-      if (res.data?.success || res.data?.url) {
-        const uploadedUrl = res.data.url;
-        setFormData((prev) => ({ ...prev, imageUrl: uploadedUrl }));
-        showToast('Advertisement image uploaded successfully!');
+      const uploadedUrls = [];
+      for (const file of files) {
+        const data = new FormData();
+        data.append('image', file);
+        const res = await adminService.uploadImage(data);
+        const url = res?.data?.url;
+        if (url) uploadedUrls.push(url);
+      }
+
+      if (uploadedUrls.length > 0) {
+        setFormData((prev) => {
+          const merged = [...(prev.images || [])];
+          uploadedUrls.forEach((u) => {
+            if (!merged.includes(u)) merged.push(u);
+          });
+          return {
+            ...prev,
+            images: merged,
+            imageUrl: merged[0] || '',
+          };
+        });
+        showToast(`${uploadedUrls.length} popup image(s) uploaded successfully!`);
       }
     } catch (err) {
       showErrorAlert('Upload Failed', err.response?.data?.message || err.message);
     } finally {
       setUploadingImage(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleAddImageUrl = () => {
+    const url = newImageUrlInput.trim();
+    if (!url) return;
+    setFormData((prev) => {
+      const merged = [...(prev.images || [])];
+      if (!merged.includes(url)) merged.push(url);
+      return { ...prev, images: merged, imageUrl: merged[0] || url };
+    });
+    setNewImageUrlInput('');
+  };
+
+  const handleRemoveImage = (urlToRemove) => {
+    setFormData((prev) => {
+      const next = (prev.images || []).filter((u) => u !== urlToRemove);
+      return { ...prev, images: next, imageUrl: next[0] || '' };
+    });
   };
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!formData.title || !formData.imageUrl) {
-      showErrorAlert('Validation Error', 'Title and Advertisement Image are required.');
+    const imagesList = (formData.images || []).filter(Boolean);
+    const primaryImg = imagesList[0] || formData.imageUrl;
+    if (!formData.title || !primaryImg) {
+      showErrorAlert('Validation Error', 'Title and at least one popup image are required.');
       return;
     }
+
+    const payload = {
+      ...formData,
+      imageUrl: primaryImg,
+      images: imagesList.length > 0 ? imagesList : [primaryImg],
+    };
 
     setModalLoading(true);
     try {
       if (editingId) {
-        await adminService.updateAdvertisement(editingId, formData);
+        await adminService.updateAdvertisement(editingId, payload);
         showSuccessAlert('Advertisement Updated', 'Popup advertisement changes saved.');
       } else {
-        await adminService.createAdvertisement(formData);
+        await adminService.createAdvertisement(payload);
         showSuccessAlert('Advertisement Created', 'New popup advertisement added.');
       }
       setIsModalOpen(false);
@@ -238,6 +308,8 @@ export const AdminAdvertisementsPage = () => {
                     </p>
 
                     <div className="flex items-center gap-3 text-[11px] text-slate-500 pt-1">
+                      <span>Images: <strong className="text-slate-800">{(ad.images?.length || (ad.imageUrl ? 1 : 0))}</strong></span>
+                      <span>•</span>
                       <span>CTA: <strong className="text-slate-800">{ad.ctaText || 'Claim Offer'}</strong></span>
                       <span>•</span>
                       <span>Target: <strong className="text-primary">{ad.linkUrl || '/services'}</strong></span>
@@ -322,28 +394,40 @@ export const AdminAdvertisementsPage = () => {
             </div>
           </div>
 
-          {/* Image File Upload & URL */}
-          <div className="space-y-2 p-3 bg-slate-50 rounded-2xl border border-slate-200">
-            <label className="font-bold text-slate-800 flex items-center justify-between">
-              <span>Advertisement Image *</span>
-              <span className="text-[10px] text-slate-500 font-normal">Upload PNG / JPEG / WEBP or paste URL</span>
+          {/* Multiple Image File Upload & URLs */}
+          <div className="space-y-3 p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+            <label className="font-bold text-slate-800 flex items-center justify-between flex-wrap gap-1">
+              <span>Popup Slider Images ({(formData.images || []).length}) *</span>
+              <span className="text-[10px] text-slate-500 font-normal">
+                Select multiple images • Auto-slides every 3 seconds
+              </span>
             </label>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
-                required
-                value={formData.imageUrl}
-                onChange={(e) => setFormData({ ...formData, imageUrl: e.target.value })}
-                placeholder="Image URL or upload file below..."
-                className="flex-1 px-3 py-2 border rounded-xl bg-white text-xs"
+                value={newImageUrlInput}
+                onChange={(e) => setNewImageUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddImageUrl();
+                  }
+                }}
+                placeholder="Paste image URL and click Add..."
+                className="flex-1 min-w-[200px] px-3 py-2 border rounded-xl bg-white text-xs"
               />
+              <Button type="button" variant="secondary" size="sm" onClick={handleAddImageUrl}>
+                <Plus className="w-3.5 h-3.5 mr-1" />
+                <span>Add URL</span>
+              </Button>
 
               <input
                 type="file"
                 ref={fileInputRef}
                 onChange={handleImageFileUpload}
                 accept="image/*"
+                multiple
                 className="hidden"
               />
 
@@ -356,17 +440,35 @@ export const AdminAdvertisementsPage = () => {
                 className="shrink-0"
               >
                 <Upload className="w-3.5 h-3.5 mr-1" />
-                <span>Upload File</span>
+                <span>Upload Images</span>
               </Button>
             </div>
 
-            {formData.imageUrl && (
-              <div className="mt-2 h-36 w-full rounded-xl overflow-hidden bg-slate-900 border border-slate-300 relative">
-                <img
-                  src={formData.imageUrl}
-                  alt="Preview"
-                  className="w-full h-full object-cover"
-                />
+            {(formData.images || []).length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                {(formData.images || []).map((url, idx) => (
+                  <div
+                    key={`${url}-${idx}`}
+                    className="relative group h-24 rounded-xl overflow-hidden bg-slate-900 border border-slate-300"
+                  >
+                    <img
+                      src={getAssetUrl(url) || url}
+                      alt={`Slide ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1 left-1 text-[9px] font-black uppercase bg-slate-950/75 text-amber-300 px-1.5 py-0.5 rounded">
+                      {idx === 0 ? 'Slide 1 (Primary)' : `Slide ${idx + 1}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveImage(url)}
+                      className="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow cursor-pointer"
+                      title="Remove image"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -445,35 +547,97 @@ export const AdminAdvertisementsPage = () => {
         </form>
       </Modal>
 
-      {/* Test Preview Popup Modal */}
-      {previewAd && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fadeIn">
-          <div className="relative w-full max-w-md bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200">
-            <div className="relative h-48 w-full bg-slate-900">
-              <img
-                src={previewAd.imageUrl}
-                alt={previewAd.title}
-                className="w-full h-full object-cover"
-              />
-              <span className="absolute top-3 left-3 bg-amber-400 text-slate-950 text-[10px] font-black uppercase px-2 py-0.5 rounded-full">
-                {previewAd.badgeText || 'Special Offer'}
-              </span>
-            </div>
-            <div className="p-5 space-y-3">
-              <h3 className="font-black text-lg text-slate-900">{previewAd.title}</h3>
-              <p className="text-xs text-slate-600 font-medium leading-relaxed">{previewAd.content}</p>
-              <div className="pt-2 flex items-center gap-2">
-                <Button variant="primary" className="flex-1 font-bold text-xs">
-                  {previewAd.ctaText || 'Claim Offer'}
-                </Button>
-                <Button variant="outline" onClick={() => setPreviewAd(null)} className="text-xs">
-                  Close Preview
-                </Button>
+      {/* Test Preview Popup Modal (3-second Auto Slider) */}
+      {previewAd &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const imgs = Array.isArray(previewAd.images) && previewAd.images.length > 0
+            ? previewAd.images
+            : previewAd.imageUrl
+            ? [previewAd.imageUrl]
+            : ['/banners/img2.png'];
+          const safeIdx = previewSlide % imgs.length;
+          return createPortal(
+            <div
+              className="fixed inset-0 z-[200] flex items-start justify-center pt-10 p-4 bg-slate-950/75 backdrop-blur-sm animate-fadeIn overflow-y-auto"
+              onClick={() => {
+                setPreviewAd(null);
+                setPreviewSlide(0);
+              }}
+            >
+              <div
+                className="relative w-full max-w-md bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="relative h-56 w-full bg-slate-900 overflow-hidden">
+                  {imgs.map((url, idx) => (
+                    <img
+                      key={`${url}-${idx}`}
+                      src={getAssetUrl(url) || url}
+                      alt={`${previewAd.title} ${idx + 1}`}
+                      className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-700 ${
+                        idx === safeIdx ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                      }`}
+                    />
+                  ))}
+                  <span className="absolute top-3 left-3 bg-amber-400 text-slate-950 text-[10px] font-black uppercase px-2 py-0.5 rounded-full">
+                    {previewAd.badgeText || 'Special Offer'}
+                  </span>
+                  {imgs.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewSlide((prev) => (prev - 1 + imgs.length) % imgs.length)}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950/60 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewSlide((prev) => (prev + 1) % imgs.length)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-950/60 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex gap-1.5 bg-slate-950/45 px-2 py-1 rounded-full">
+                        {imgs.map((_, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setPreviewSlide(i)}
+                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                              i === safeIdx ? 'w-4 bg-amber-400' : 'w-1.5 bg-white/60'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+                <div className="p-5 space-y-3">
+                  <h3 className="font-black text-lg text-slate-900">{previewAd.title}</h3>
+                  <p className="text-xs text-slate-600 font-medium leading-relaxed">{previewAd.content}</p>
+                  <div className="pt-2 flex items-center gap-2">
+                    <Button variant="primary" className="flex-1 font-bold text-xs">
+                      {previewAd.ctaText || 'Claim Offer'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setPreviewAd(null);
+                        setPreviewSlide(0);
+                      }}
+                      className="text-xs"
+                    >
+                      Close Preview
+                    </Button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+            </div>,
+            document.body
+          );
+        })()}
     </div>
   );
 };

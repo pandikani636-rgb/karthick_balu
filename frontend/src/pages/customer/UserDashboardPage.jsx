@@ -291,7 +291,7 @@ export const UserDashboardPage = () => {
           <Link to="/rfq">
             <Button variant="secondary" size="sm" className="bg-white/10 text-white hover:bg-white/20 border border-white/20 font-bold inline-flex items-center gap-1.5">
               <FileText className="w-4 h-4 text-accent" />
-              <span>Request RFQ</span>
+              <span>Quotation</span>
             </Button>
           </Link>
         </div>

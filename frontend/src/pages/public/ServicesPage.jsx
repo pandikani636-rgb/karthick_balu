@@ -5,7 +5,6 @@ import {
   RotateCcw,
   Tag,
   Layers,
-  FolderOpen,
   FileText,
 } from 'lucide-react';
 import { useSite } from '../../context/SiteContext';
@@ -54,7 +53,6 @@ export const ServicesPage = () => {
   const [selectedSection, setSelectedSection] = useState('ALL');
   const [selectedCatalogId, setSelectedCatalogId] = useState(searchParams.get('catalogId') || '');
   const [activeCatalogs, setActiveCatalogs] = useState([]);
-  const [activeCatalogSections, setActiveCatalogSections] = useState([]);
 
   // Sync state if URL query params change
   useEffect(() => {
@@ -170,9 +168,6 @@ export const ServicesPage = () => {
 
     return merged;
   }, [categories]);
-
-  // Dynamic sections strictly from the currently active Admin PDF(s)
-  const currentSections = activeCatalogSections;
 
   // When user searches for a specific brand/category in search bar (space-insensitive)
   const handleSearchSubmit = (e) => {
@@ -428,35 +423,6 @@ export const ServicesPage = () => {
             );
           })}
         </div>
-
-        {/* Dynamic Sections Bar - Rendered directly underneath */}
-        {currentSections && currentSections.length > 0 && (
-          <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-2 text-xs animate-fadeIn">
-            <span className="text-[11px] font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5 mr-1">
-              <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-              <span>Sections in {selectedBrand !== 'ALL' ? selectedBrand : 'Catalog'}:</span>
-            </span>
-            {currentSections.map((sec) => {
-              const isSecActive =
-                (selectedSection || 'ALL').toLowerCase() === sec.toLowerCase() ||
-                (sec.toLowerCase().includes('all') && (!selectedSection || selectedSection === 'ALL'));
-              return (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => setSelectedSection(sec)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                    isSecActive
-                      ? 'bg-amber-400 text-slate-950 font-black shadow-xs ring-1 ring-amber-300 scale-102'
-                      : 'bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10'
-                  }`}
-                >
-                  {sec}
-                </button>
-              );
-            })}
-          </div>
-        )}
       </div>
 
       {/* 4. MAIN INTERACTIVE PDF CATALOG VIEWER & PRODUCTS TABLE */}
@@ -474,7 +440,6 @@ export const ServicesPage = () => {
         onSectionChange={(sec) => setSelectedSection(sec)}
         onResetAll={handleResetFilters}
         onCatalogsLoaded={setActiveCatalogs}
-        onSectionsLoaded={setActiveCatalogSections}
       />
 
       {/* 5. DIRECT BULK INQUIRIES & CUSTOM RFQ FOOTER BANNER */}

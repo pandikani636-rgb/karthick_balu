@@ -27,6 +27,7 @@ import {
   RefreshCw,
   ExternalLink,
   ChevronRight,
+  Users,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import {
@@ -44,7 +45,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Spinner } from '../../components/common/Spinner';
 import { Pagination } from '../../components/common/Pagination';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatCurrency, formatInvoiceCurrency, formatDate, roundInvoiceAmount } from '../../utils/formatters';
 import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 import { generatePurchaseInvoicePdf } from '../../utils/generatePurchasePdf';
 
@@ -69,6 +70,31 @@ export const AdminPurchasesPage = () => {
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
 
+  // Purchase Customers State
+  const [purchaseCustomers, setPurchaseCustomers] = useState([]);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [viewingCustomer, setViewingCustomer] = useState(null);
+  const [customerSaving, setCustomerSaving] = useState(false);
+  const emptyCustomerForm = {
+    customerName: '',
+    companyName: '',
+    gstNumber: '',
+    email: '',
+    mobileNumber: '',
+    billingAddress: '',
+    deliveryAddress: '',
+    city: '',
+    state: 'Tamil Nadu',
+    pincode: '',
+    country: 'India',
+    transportDetails: '',
+    customerType: 'new',
+    notes: '',
+  };
+  const [customerForm, setCustomerForm] = useState(emptyCustomerForm);
+
   // Reports State
   const [reportsData, setReportsData] = useState(null);
   const [reportsLoading, setReportsLoading] = useState(false);
@@ -81,17 +107,85 @@ export const AdminPurchasesPage = () => {
   const fetchInitialData = async () => {
     setLoading(true);
     try {
-      const [invRes, supRes] = await Promise.all([
+      const [invRes, supRes, custRes] = await Promise.all([
         purchaseService.getPurchaseInvoices(),
         purchaseService.getSuppliers(),
+        purchaseService.getPurchaseCustomers().catch(() => ({ data: [] })),
       ]);
       setInvoices(invRes.data || []);
       setSuppliers(supRes.data || []);
+      setPurchaseCustomers(custRes.data || []);
     } catch (err) {
       console.error('[Purchases Load Error]', err);
       showErrorAlert('Failed to load purchase data', err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenAddCustomer = () => {
+    setEditingCustomer(null);
+    setCustomerForm(emptyCustomerForm);
+    setIsCustomerModalOpen(true);
+  };
+
+  const handleOpenEditPurchaseCustomer = (cust) => {
+    setEditingCustomer(cust);
+    setCustomerForm({
+      customerName: cust.customerName || '',
+      companyName: cust.companyName || '',
+      gstNumber: cust.gstNumber || '',
+      email: cust.email || '',
+      mobileNumber: cust.mobileNumber || '',
+      billingAddress: cust.billingAddress || '',
+      deliveryAddress: cust.deliveryAddress || '',
+      city: cust.city || '',
+      state: cust.state || 'Tamil Nadu',
+      pincode: cust.pincode || '',
+      country: cust.country || 'India',
+      transportDetails: cust.transportDetails || '',
+      customerType: cust.customerType || 'new',
+      notes: cust.notes || '',
+    });
+    setIsCustomerModalOpen(true);
+  };
+
+  const handleSavePurchaseCustomer = async (e) => {
+    e.preventDefault();
+    if (!customerForm.customerName.trim()) {
+      showErrorAlert('Validation Error', 'Customer Name is required.');
+      return;
+    }
+    setCustomerSaving(true);
+    try {
+      if (editingCustomer?._id) {
+        await purchaseService.updatePurchaseCustomer(editingCustomer._id, customerForm);
+        showSuccessAlert('Customer Updated', 'Purchase customer details updated successfully.');
+      } else {
+        await purchaseService.createPurchaseCustomer(customerForm);
+        showSuccessAlert('Customer Saved', 'New purchase customer added to database.');
+      }
+      setIsCustomerModalOpen(false);
+      fetchInitialData();
+    } catch (err) {
+      showErrorAlert('Save Failed', err.response?.data?.message || err.message);
+    } finally {
+      setCustomerSaving(false);
+    }
+  };
+
+  const handleDeletePurchaseCustomer = async (cust) => {
+    const confirmed = await showConfirmDialog(
+      'Delete Customer?',
+      `Permanently remove "${cust.customerName}" from purchase customers?`
+    );
+    if (!confirmed) return;
+    try {
+      await purchaseService.deletePurchaseCustomer(cust._id);
+      showToast('Customer deleted successfully');
+      fetchInitialData();
+    } catch (err) {
+      showErrorAlert('Delete Failed', err.response?.data?.message || err.message);
     }
   };
 
@@ -188,9 +282,9 @@ export const AdminPurchasesPage = () => {
 
     return {
       items,
-      subtotal: Math.round(subtotal * 100) / 100,
-      taxTotal: Math.round(taxTotal * 100) / 100,
-      grandTotal: Math.round(grandTotal * 100) / 100,
+      subtotal: roundInvoiceAmount(subtotal),
+      taxTotal: roundInvoiceAmount(taxTotal),
+      grandTotal: roundInvoiceAmount(grandTotal),
     };
   }, [invoiceForm.items, invoiceForm.shippingCharges, invoiceForm.discount]);
 
@@ -543,7 +637,7 @@ export const AdminPurchasesPage = () => {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
         <Spinner size="lg" />
-        <p className="text-sm text-slate-500 font-semibold">Loading Material Purchases &amp; Vendors...</p>
+        <p className="text-sm text-slate-500 font-semibold">Loading Invoice Purchases &amp; Vendors...</p>
       </div>
     );
   }
@@ -558,10 +652,10 @@ export const AdminPurchasesPage = () => {
             Balumuni and Associates • Material Procurement
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-            Material Purchase Management
+            Invoice Purchase Management
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Manage material suppliers, record purchase invoices, generate PDF inward vouchers, and track expenses.
+            Manage suppliers, purchase customers, record invoice purchases, generate PDF inward vouchers, and track expenses.
           </p>
         </div>
 
@@ -584,6 +678,15 @@ export const AdminPurchasesPage = () => {
               <Plus className="w-4 h-4" />
               <span>Add Supplier</span>
             </Button>
+          ) : activeTab === 'customers' ? (
+            <Button
+              variant="primary"
+              onClick={handleOpenAddCustomer}
+              className="flex items-center gap-2 bg-primary hover:bg-primary-dark shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Customer</span>
+            </Button>
           ) : (
             <Button
               variant="primary"
@@ -591,7 +694,7 @@ export const AdminPurchasesPage = () => {
               className="flex items-center gap-2 bg-primary hover:bg-primary-dark shadow-sm"
             >
               <Plus className="w-4 h-4" />
-              <span>New Purchase Invoice</span>
+              <span>New Invoice Purchase</span>
             </Button>
           )}
         </div>
@@ -681,6 +784,21 @@ export const AdminPurchasesPage = () => {
           <span>Suppliers &amp; Vendors</span>
           <span className="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-700">
             {suppliers.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('customers')}
+          className={`pb-3 font-bold text-sm flex items-center gap-2 border-b-2 transition-colors ${
+            activeTab === 'customers'
+              ? 'border-primary text-primary'
+              : 'border-transparent text-slate-500 hover:text-slate-900'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Customer Details</span>
+          <span className="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-700">
+            {purchaseCustomers.length}
           </span>
         </button>
 
@@ -1172,15 +1290,369 @@ export const AdminPurchasesPage = () => {
       )}
 
       {/* ======================================================== */}
+      {/* TAB 2B: CUSTOMER DETAILS MANAGEMENT FOR PURCHASES */}
+      {/* ======================================================== */}
+      {activeTab === 'customers' && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={customerSearch}
+                onChange={(e) => setCustomerSearch(e.target.value)}
+                placeholder="Search customer name, company, GST, mobile, city, transport..."
+                className="w-full pl-10 pr-4 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+            <Button variant="primary" size="sm" onClick={handleOpenAddCustomer}>
+              <Plus className="w-4 h-4 mr-1" />
+              <span>Add Customer Details</span>
+            </Button>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+            {(() => {
+              const q = customerSearch.trim().toLowerCase();
+              const filtered = purchaseCustomers.filter((c) => {
+                if (!q) return true;
+                return [c.customerName, c.companyName, c.gstNumber, c.email, c.mobileNumber, c.city, c.transportDetails]
+                  .some((v) => String(v || '').toLowerCase().includes(q));
+              });
+              if (filtered.length === 0) {
+                return (
+                  <div className="p-16 text-center text-xs text-slate-500">
+                    No purchase customers saved yet. Click &ldquo;Add Customer Details&rdquo; to add one.
+                  </div>
+                );
+              }
+              return (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-navy font-bold uppercase tracking-wider text-[11px]">
+                      <tr>
+                        <th className="py-3 px-4">Customer Name</th>
+                        <th className="py-3 px-4">GST Number</th>
+                        <th className="py-3 px-4">Contact</th>
+                        <th className="py-3 px-4">Billing Address</th>
+                        <th className="py-3 px-4">Delivery Address</th>
+                        <th className="py-3 px-4">Transport</th>
+                        <th className="py-3 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filtered.map((cust) => (
+                        <tr key={cust._id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4">
+                            <p className="font-bold text-navy">{cust.customerName}</p>
+                            {cust.companyName && <p className="text-[11px] text-slate-500">{cust.companyName}</p>}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-bold text-slate-700">
+                            {cust.gstNumber || '—'}
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="font-mono text-slate-700">{cust.mobileNumber || '—'}</p>
+                            <p className="text-[11px] text-slate-500">{cust.email || ''}</p>
+                          </td>
+                          <td className="py-3 px-4 max-w-[180px] text-slate-600">
+                            {[cust.billingAddress, cust.city, cust.state, cust.pincode].filter(Boolean).join(', ') || '—'}
+                          </td>
+                          <td className="py-3 px-4 max-w-[180px] text-slate-600">
+                            {cust.deliveryAddress || '—'}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-700">
+                            {cust.transportDetails || '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setViewingCustomer(cust)}
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-primary border border-blue-200 font-bold cursor-pointer"
+                              >
+                                View
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditPurchaseCustomer(cust)}
+                                className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePurchaseCustomer(cust)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Delete Customer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* Customer Add / Edit Modal */}
+      <Modal
+        isOpen={isCustomerModalOpen}
+        onClose={() => setIsCustomerModalOpen(false)}
+        title={editingCustomer ? 'Edit Purchase Customer Details' : 'Add Purchase Customer Details'}
+        maxWidth="max-w-3xl"
+      >
+        <form onSubmit={handleSavePurchaseCustomer} className="space-y-4 text-xs text-darkText">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Customer Name *</span>
+              <input
+                required
+                value={customerForm.customerName}
+                onChange={(e) => setCustomerForm({ ...customerForm, customerName: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Company Name</span>
+              <input
+                value={customerForm.companyName}
+                onChange={(e) => setCustomerForm({ ...customerForm, companyName: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">GST Number</span>
+              <input
+                value={customerForm.gstNumber}
+                onChange={(e) => setCustomerForm({ ...customerForm, gstNumber: e.target.value.toUpperCase() })}
+                placeholder="33AAAAA0000A1Z5"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Email Address</span>
+              <input
+                type="email"
+                value={customerForm.email}
+                onChange={(e) => setCustomerForm({ ...customerForm, email: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Mobile Number</span>
+              <input
+                value={customerForm.mobileNumber}
+                onChange={(e) => setCustomerForm({ ...customerForm, mobileNumber: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Customer Type</span>
+              <select
+                value={customerForm.customerType}
+                onChange={(e) => setCustomerForm({ ...customerForm, customerType: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white"
+              >
+                <option value="new">New Customer</option>
+                <option value="existing">Existing Customer</option>
+                <option value="non_discount">Non-Discount Customer</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Billing Address</span>
+              <textarea
+                rows={2}
+                value={customerForm.billingAddress}
+                onChange={(e) => setCustomerForm({ ...customerForm, billingAddress: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Delivery Address</span>
+              <textarea
+                rows={2}
+                value={customerForm.deliveryAddress}
+                onChange={(e) => setCustomerForm({ ...customerForm, deliveryAddress: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">City</span>
+              <input
+                value={customerForm.city}
+                onChange={(e) => setCustomerForm({ ...customerForm, city: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">State</span>
+              <input
+                value={customerForm.state}
+                onChange={(e) => setCustomerForm({ ...customerForm, state: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Pincode</span>
+              <input
+                value={customerForm.pincode}
+                onChange={(e) => setCustomerForm({ ...customerForm, pincode: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Country</span>
+              <input
+                value={customerForm.country}
+                onChange={(e) => setCustomerForm({ ...customerForm, country: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Transport Details</span>
+              <input
+                value={customerForm.transportDetails}
+                onChange={(e) => setCustomerForm({ ...customerForm, transportDetails: e.target.value })}
+                placeholder="e.g. Delhivery / ABT / Self Pickup"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Additional Notes</span>
+              <input
+                value={customerForm.notes}
+                onChange={(e) => setCustomerForm({ ...customerForm, notes: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+          </div>
+
+          <div className="pt-3 border-t flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsCustomerModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={customerSaving}>
+              {editingCustomer ? 'Update Customer' : 'Save Customer'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* View Customer Details Modal */}
+      <Modal
+        isOpen={Boolean(viewingCustomer)}
+        onClose={() => setViewingCustomer(null)}
+        title="Customer Details"
+        maxWidth="max-w-xl"
+      >
+        {viewingCustomer && (
+          <div className="space-y-3 text-xs text-darkText">
+            <div className="grid grid-cols-2 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+              <div><span className="text-slate-500 block">Customer Name</span><strong className="text-navy">{viewingCustomer.customerName}</strong></div>
+              <div><span className="text-slate-500 block">Company</span><strong>{viewingCustomer.companyName || '—'}</strong></div>
+              <div><span className="text-slate-500 block">GST Number</span><strong className="font-mono">{viewingCustomer.gstNumber || '—'}</strong></div>
+              <div><span className="text-slate-500 block">Mobile</span><strong className="font-mono">{viewingCustomer.mobileNumber || '—'}</strong></div>
+              <div className="col-span-2"><span className="text-slate-500 block">Email</span><strong>{viewingCustomer.email || '—'}</strong></div>
+              <div className="col-span-2"><span className="text-slate-500 block">Billing Address</span><strong>{[viewingCustomer.billingAddress, viewingCustomer.city, viewingCustomer.state, viewingCustomer.pincode, viewingCustomer.country].filter(Boolean).join(', ') || '—'}</strong></div>
+              <div className="col-span-2"><span className="text-slate-500 block">Delivery Address</span><strong>{viewingCustomer.deliveryAddress || '—'}</strong></div>
+              <div className="col-span-2"><span className="text-slate-500 block">Transport Details</span><strong>{viewingCustomer.transportDetails || '—'}</strong></div>
+              {viewingCustomer.notes && <div className="col-span-2"><span className="text-slate-500 block">Notes</span><p>{viewingCustomer.notes}</p></div>}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" size="sm" onClick={() => setViewingCustomer(null)}>Close</Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  const target = viewingCustomer;
+                  setViewingCustomer(null);
+                  handleOpenEditPurchaseCustomer(target);
+                }}
+              >
+                Edit Details
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ======================================================== */}
       {/* MODAL: CREATE / EDIT PURCHASE INVOICE */}
       {/* ======================================================== */}
       <Modal
         isOpen={isInvoiceModalOpen}
         onClose={() => setIsInvoiceModalOpen(false)}
-        title={selectedInvoice ? 'Edit Purchase Invoice' : 'New Material Purchase Invoice'}
+        title={selectedInvoice ? 'Edit Invoice Purchase' : 'New Invoice Purchase'}
         size="2xl"
       >
         <form onSubmit={handleSaveInvoice} className="space-y-5 max-h-[75vh] overflow-y-auto px-1">
+          {/* Optional Existing Saved Customer Selector (auto-populates customer details) */}
+          {purchaseCustomers.length > 0 && (
+            <div className="p-3 rounded-2xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row sm:items-center gap-3">
+              <div className="flex-1">
+                <label className="block text-[11px] font-black text-navy uppercase tracking-wider mb-1">
+                  Link Saved Customer (Auto-populates details)
+                </label>
+                <select
+                  value={invoiceForm.purchaseCustomer || ''}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const found = purchaseCustomers.find((c) => c._id === id);
+                    setInvoiceForm((prev) => ({
+                      ...prev,
+                      purchaseCustomer: id || null,
+                      customerDetails: found
+                        ? {
+                            customerName: found.customerName,
+                            companyName: found.companyName,
+                            gstNumber: found.gstNumber,
+                            email: found.email,
+                            mobileNumber: found.mobileNumber,
+                            billingAddress: found.billingAddress,
+                            deliveryAddress: found.deliveryAddress,
+                            city: found.city,
+                            state: found.state,
+                            pincode: found.pincode,
+                            country: found.country,
+                            transportDetails: found.transportDetails,
+                          }
+                        : undefined,
+                    }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-blue-300 bg-white text-xs font-semibold text-navy"
+                >
+                  <option value="">-- Optional: Select Existing Customer --</option>
+                  {purchaseCustomers.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.customerName} {c.companyName ? `(${c.companyName})` : ''} {c.gstNumber ? `- ${c.gstNumber}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {invoiceForm.customerDetails?.customerName && (
+                <div className="text-[11px] text-slate-700 bg-white px-3 py-2 rounded-xl border border-blue-200 shrink-0">
+                  <p className="font-bold text-navy">{invoiceForm.customerDetails.customerName}</p>
+                  <p>{invoiceForm.customerDetails.gstNumber || invoiceForm.customerDetails.mobileNumber || ''}</p>
+                  <p className="text-[10px] text-slate-500">{invoiceForm.customerDetails.transportDetails || ''}</p>
+                </div>
+              )}
+            </div>
+          )}
           {/* Top Row: Supplier & Bill Info */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>

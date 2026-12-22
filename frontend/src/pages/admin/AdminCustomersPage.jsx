@@ -43,6 +43,28 @@ export const AdminCustomersPage = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [customerFilter, setCustomerFilter] = useState('all'); // 'all' | 'new' | 'existing' | 'non_discount'
+
+  // Edit Customer Details Modal
+  const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [editProfileSaving, setEditProfileSaving] = useState(false);
+  const [editProfileForm, setEditProfileForm] = useState({
+    _id: '',
+    name: '',
+    companyName: '',
+    gstin: '',
+    email: '',
+    phone: '',
+    street: '',
+    city: '',
+    state: 'Tamil Nadu',
+    postalCode: '',
+    country: 'India',
+    deliveryAddress: '',
+    transportDetails: '',
+    customerType: 'existing', // 'new' | 'existing' | 'non_discount'
+    notes: '',
+  });
 
   // 10 Rows Per Page Pagination
   const [directoryPage, setDirectoryPage] = useState(1);
@@ -73,12 +95,13 @@ export const AdminCustomersPage = () => {
   const [pricingSaving, setPricingSaving] = useState(false);
 
   // Fetch Customers
-  const fetchCustomers = async () => {
+  const fetchCustomers = async (overrideFilter = customerFilter) => {
     setLoading(true);
     try {
       const res = await adminService.getAllCustomers({
         search: search.trim() || undefined,
-        limit: 100,
+        customerFilter: overrideFilter !== 'all' ? overrideFilter : undefined,
+        limit: 200,
       });
       if (res.success) {
         setCustomers(res.data || []);
@@ -103,9 +126,80 @@ export const AdminCustomersPage = () => {
   };
 
   useEffect(() => {
-    fetchCustomers();
+    fetchCustomers(customerFilter);
+    setDirectoryPage(1);
+    setRatesPage(1);
+  }, [customerFilter]);
+
+  useEffect(() => {
     fetchCategories();
   }, []);
+
+  const handleOpenEditCustomer = (c) => {
+    const derivedType = c.isNonDiscount
+      ? 'non_discount'
+      : c.isNewUser || c.pricingTier === 'new_user'
+      ? 'new'
+      : 'existing';
+    setEditProfileForm({
+      _id: c._id,
+      name: c.name || '',
+      companyName: c.companyName || '',
+      gstin: c.gstin || '',
+      email: c.email || '',
+      phone: c.phone || '',
+      street: c.address?.street || '',
+      city: c.address?.city || '',
+      state: c.address?.state || 'Tamil Nadu',
+      postalCode: c.address?.postalCode || '',
+      country: c.address?.country || 'India',
+      deliveryAddress: c.deliveryAddress || '',
+      transportDetails: c.transportDetails || '',
+      customerType: derivedType,
+      notes: c.notes || '',
+    });
+    setIsEditProfileOpen(true);
+  };
+
+  const handleSaveEditCustomer = async (e) => {
+    e.preventDefault();
+    if (!editProfileForm.name.trim()) {
+      showErrorAlert('Validation Error', 'Customer Name is required.');
+      return;
+    }
+    setEditProfileSaving(true);
+    try {
+      const isNonDiscount = editProfileForm.customerType === 'non_discount';
+      const isNewUser = editProfileForm.customerType === 'new';
+      await adminService.updateCustomerProfile(editProfileForm._id, {
+        name: editProfileForm.name.trim(),
+        companyName: editProfileForm.companyName.trim(),
+        gstin: editProfileForm.gstin.trim().toUpperCase(),
+        email: editProfileForm.email.trim(),
+        phone: editProfileForm.phone.trim(),
+        address: {
+          street: editProfileForm.street.trim(),
+          city: editProfileForm.city.trim(),
+          state: editProfileForm.state.trim(),
+          postalCode: editProfileForm.postalCode.trim(),
+          country: editProfileForm.country.trim() || 'India',
+        },
+        deliveryAddress: editProfileForm.deliveryAddress.trim(),
+        transportDetails: editProfileForm.transportDetails.trim(),
+        notes: editProfileForm.notes.trim(),
+        isNewUser,
+        isNonDiscount,
+        pricingTier: isNewUser ? 'new_user' : 'existing_standard',
+      });
+      showSuccessAlert('Customer Updated', 'Customer directory record updated successfully.');
+      setIsEditProfileOpen(false);
+      fetchCustomers(customerFilter);
+    } catch (err) {
+      showErrorAlert('Update Failed', err.response?.data?.message || err.message);
+    } finally {
+      setEditProfileSaving(false);
+    }
+  };
 
   // Toggle Account Active / Deactivated
   const handleToggleStatus = async (customer) => {
@@ -224,6 +318,34 @@ export const AdminCustomersPage = () => {
         </div>
       </div>
 
+      {/* Required 4 Filters: All | New Customer | Existing Customer | Non-Discount Customer */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {[
+            { key: 'all', label: 'All' },
+            { key: 'new', label: 'New Customer' },
+            { key: 'existing', label: 'Existing Customer' },
+            { key: 'non_discount', label: 'Non-Discount Customer' },
+          ].map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setCustomerFilter(f.key)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                customerFilter === f.key
+                  ? 'bg-primary text-white border-primary shadow-sm'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:text-primary'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] font-bold text-slate-500">
+          Showing {customers.length} record{customers.length !== 1 ? 's' : ''}
+        </span>
+      </div>
+
       {/* Tabs: Customer Directory vs Assigned Pricing Rates (Requirement 13) */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
         <button
@@ -275,108 +397,102 @@ export const AdminCustomersPage = () => {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/60 text-navy font-bold uppercase tracking-wider text-[11px]">
-                    <th className="py-3.5 px-4">CUSTOMER</th>
-                    <th className="py-3.5 px-4">PHONE</th>
-                    <th className="py-3.5 px-4">CITY / STATE</th>
-                    <th className="py-3.5 px-4 text-center">USER STATUS (EXISTING VS NEW)</th>
-                    <th className="py-3.5 px-4 text-center">ACCOUNT STATUS</th>
-                    <th className="py-3.5 px-4">JOINED DATE</th>
-                    <th className="py-3.5 px-4 text-right">ACTIONS</th>
+                    <th className="py-3.5 px-4">Customer Name</th>
+                    <th className="py-3.5 px-4">GST Number</th>
+                    <th className="py-3.5 px-4">Address</th>
+                    <th className="py-3.5 px-4">Delivery Address</th>
+                    <th className="py-3.5 px-4">Transport</th>
+                    <th className="py-3.5 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {paginatedDirectory.map((c) => {
-                    const isNew = Boolean(c.isNewUser || c.pricingTier === 'new_user');
+                    const formattedAddress = [
+                      c.address?.street,
+                      c.address?.city,
+                      c.address?.state,
+                      c.address?.postalCode,
+                    ]
+                      .filter(Boolean)
+                      .join(', ');
+                    const badgeLabel = c.isNonDiscount
+                      ? 'Non-Discount'
+                      : c.isNewUser || c.pricingTier === 'new_user'
+                      ? 'New Customer'
+                      : 'Existing Customer';
+                    const badgeCls = c.isNonDiscount
+                      ? 'bg-slate-100 text-slate-700 border-slate-300'
+                      : c.isNewUser || c.pricingTier === 'new_user'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200';
                     return (
                       <tr
                         key={c._id}
-                        onClick={() => handleViewCustomerDirectory(c)}
-                        className="hover:bg-blue-50/40 transition-colors cursor-pointer"
+                        className="hover:bg-blue-50/40 transition-colors"
                       >
-                        {/* Customer */}
+                        {/* 1. Customer Name */}
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-full bg-blue-100 text-primary border border-blue-200 flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs">
                               <User className="w-4 h-4" />
                             </div>
                             <div>
-                              <p className="font-bold text-darkText text-sm">{c.name}</p>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="font-bold text-darkText text-sm">{c.name}</p>
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${badgeCls}`}>
+                                  {badgeLabel}
+                                </span>
+                              </div>
                               <p className="text-[11px] text-secondaryText">
                                 {c.companyName ? `${c.companyName} • ` : ''}{c.email}
                               </p>
-                              {c.gstin && (
-                                <span className="text-[10px] font-mono font-bold text-slate-500">
-                                  GST: {c.gstin}
-                                </span>
-                              )}
+                              {c.phone && <p className="text-[10px] font-mono text-slate-500">{c.phone}</p>}
                             </div>
                           </div>
                         </td>
 
-                        {/* Phone */}
-                        <td className="py-3.5 px-4 text-secondaryText font-mono font-bold">
-                          {c.phone || 'N/A'}
+                        {/* 2. GST Number */}
+                        <td className="py-3.5 px-4 font-mono font-bold text-navy whitespace-nowrap">
+                          {c.gstin || '—'}
                         </td>
 
-                        {/* City / State */}
-                        <td className="py-3.5 px-4 text-secondaryText">
-                          {c.address?.city ? `${c.address.city}, ${c.address.state || 'Tamil Nadu'}` : 'Not provided'}
+                        {/* 3. Address */}
+                        <td className="py-3.5 px-4 text-slate-700 max-w-[220px]">
+                          {formattedAddress || 'Not provided'}
                         </td>
 
-                        {/* User Status */}
-                        <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                        {/* 4. Delivery Address */}
+                        <td className="py-3.5 px-4 text-slate-700 max-w-[220px]">
+                          {c.deliveryAddress || formattedAddress || 'Not provided'}
+                        </td>
+
+                        {/* 5. Transport */}
+                        <td className="py-3.5 px-4 text-slate-700 font-semibold">
+                          {c.transportDetails || '—'}
+                        </td>
+
+                        {/* Actions: Edit, View */}
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleToggleUserType(c)}
-                              title="Click to toggle between Existing User and New User"
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-black border transition-smooth cursor-pointer ${
-                                isNew
-                                  ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
-                                  : 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100'
-                              }`}
+                              onClick={() => handleOpenEditCustomer(c)}
+                              className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold text-xs transition-all inline-flex items-center gap-1 cursor-pointer"
+                              title="Edit Customer Details"
                             >
-                              {isNew ? 'New User (Guest Offer)' : 'Existing User (Account Offer)'}
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit</span>
                             </button>
-                            {c.customDiscountPercentage > 0 && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-blue-100 text-blue-900 border border-blue-200">
-                                {c.customDiscountPercentage}% Custom
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleViewCustomerDirectory(c)}
+                              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-primary hover:text-white text-navy font-bold text-xs transition-all inline-flex items-center gap-1 cursor-pointer"
+                              title="View Complete Customer Profile"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>View</span>
+                            </button>
                           </div>
-                        </td>
-
-                        {/* Account Status */}
-                        <td className="py-3.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleStatus(c)}
-                            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border transition-smooth cursor-pointer ${
-                              c.isActive
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200'
-                            }`}
-                          >
-                            {c.isActive ? 'Active' : 'Deactivated'}
-                          </button>
-                        </td>
-
-                        {/* Joined Date */}
-                        <td className="py-3.5 px-4 text-secondaryText text-[11px]">
-                          {formatDate(c.createdAt)}
-                        </td>
-
-                        {/* Actions */}
-                        <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => handleViewCustomerDirectory(c)}
-                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-primary hover:text-white text-navy font-bold text-xs transition-all flex items-center gap-1 ml-auto cursor-pointer"
-                            title="View Complete Customer Profile"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>View Details</span>
-                          </button>
                         </td>
                       </tr>
                     );
@@ -850,6 +966,154 @@ export const AdminCustomersPage = () => {
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black shadow-md"
             >
               Save Assigned Pricing Rate
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* MODAL 3: EDIT CUSTOMER DIRECTORY DETAILS */}
+      <Modal
+        isOpen={isEditProfileOpen}
+        onClose={() => setIsEditProfileOpen(false)}
+        title="EDIT CUSTOMER DETAILS"
+        maxWidth="max-w-2xl"
+      >
+        <form onSubmit={handleSaveEditCustomer} className="space-y-4 text-xs text-darkText">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Customer Name *</span>
+              <input
+                required
+                value={editProfileForm.name}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, name: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Company Name</span>
+              <input
+                value={editProfileForm.companyName}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, companyName: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">GST Number</span>
+              <input
+                value={editProfileForm.gstin}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, gstin: e.target.value.toUpperCase() })}
+                placeholder="33AAAAA0000A1Z5"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Customer Category</span>
+              <select
+                value={editProfileForm.customerType}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, customerType: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold bg-white"
+              >
+                <option value="new">New Customer</option>
+                <option value="existing">Existing Customer</option>
+                <option value="non_discount">Non-Discount Customer</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Email Address *</span>
+              <input
+                type="email"
+                required
+                value={editProfileForm.email}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, email: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Mobile Number</span>
+              <input
+                value={editProfileForm.phone}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, phone: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="space-y-1 sm:col-span-2">
+              <span className="font-bold text-slate-700">Billing / Street Address</span>
+              <input
+                value={editProfileForm.street}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, street: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">City</span>
+              <input
+                value={editProfileForm.city}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, city: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">State</span>
+              <input
+                value={editProfileForm.state}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, state: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Pincode</span>
+              <input
+                value={editProfileForm.postalCode}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, postalCode: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Country</span>
+              <input
+                value={editProfileForm.country}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, country: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="font-bold text-slate-700">Delivery Address</span>
+              <textarea
+                rows={2}
+                value={editProfileForm.deliveryAddress}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, deliveryAddress: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="font-bold text-slate-700">Transport Details</span>
+              <input
+                value={editProfileForm.transportDetails}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, transportDetails: e.target.value })}
+                placeholder="e.g. Delhivery / ABT Parcel / Self Pickup"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+            <label className="space-y-1 sm:col-span-2">
+              <span className="font-bold text-slate-700">Notes</span>
+              <textarea
+                rows={2}
+                value={editProfileForm.notes}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, notes: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </label>
+          </div>
+
+          <div className="pt-3 flex justify-end gap-2 border-t border-slate-100">
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsEditProfileOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" isLoading={editProfileSaving}>
+              Save Customer Details
             </Button>
           </div>
         </form>
