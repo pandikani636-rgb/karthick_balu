@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Layers,
   Search,
@@ -1752,9 +1753,10 @@ export const PdfCatalogViewer = ({
 
             {/* VIEW 2: ORIGINAL PDF DOCUMENT (CANVAS VIEWER - VIEW ONLY, NO DOWNLOAD) */}
             {rightViewMode === 'canvas' && (
-              !isPdfNotFound && activePdfInfo.url ? (
+              !isPdfNotFound && (activePdfInfo.url || activePdfInfo.catalogId) ? (
                 <InteractivePdfDocumentViewer
                   pdfUrl={activePdfInfo.url}
+                  catalogId={activePdfInfo.catalogId || selectedCatalogId || catalogData?._id || ''}
                   title={activePdfInfo.title}
                   fileName={activePdfInfo.fileName}
                   searchTerm={sheetSearch}
@@ -2082,11 +2084,13 @@ export const PdfCatalogViewer = ({
       </div>
 
       {/* ========================================================
-          MODAL: Generate Official Quotation
+          MODAL: Generate Official Quotation (Portaled to document.body above Footer)
           ======================================================== */}
-      {isOrderModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 border border-slate-200 shadow-2xl max-h-[90vh] overflow-y-auto">
+      {isOrderModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+        <div className="fixed inset-0 z-[1000] flex items-start justify-center pt-6 sm:pt-10 pb-6 px-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto animate-fadeIn">
+          <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 space-y-5 border border-slate-200 shadow-2xl max-h-[88vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-lg font-black text-navy">Generate Official B2B Quotation</h3>
@@ -2229,7 +2233,8 @@ export const PdfCatalogViewer = ({
               </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>

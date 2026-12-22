@@ -164,6 +164,7 @@ export const AdminSidebar = ({ isCollapsed, isMobileOpen, onCloseMobile, onToggl
     {
       groupTitle: 'Purchases, Orders & Catalogs',
       items: [
+        { label: 'Manual Quotation', to: '/admin/manual-quotation', icon: FileSpreadsheet },
         { label: 'Motor', to: '/admin/motors', icon: Cog },
         { label: 'Purchase Management', to: '/admin/purchase-management', icon: Package },
         { label: 'Invoice Purchase', to: '/admin/purchases', icon: ShoppingBag },

@@ -40,12 +40,14 @@ const DEFAULT_CATEGORIES = [
   'Bharat Bijlee',
   'Shanthi Gears',
   'Vignesh Gears',
-  'Other',
+  'Others',
 ];
 
 const createEmptyForm = () => ({
   productName: '',
+  companyName: '',
   productCategory: 'Bearings',
+  customCategory: '',
   brand: '',
   partNumber: '',
   quantity: '1',
@@ -54,6 +56,7 @@ const createEmptyForm = () => ({
   supplierName: '',
   supplierPhone: '',
   supplierEmail: '',
+  notificationEmail: '',
   supplierGstin: '',
   supplierAddress: '',
   purchaseDate: new Date().toISOString().split('T')[0],
@@ -86,7 +89,7 @@ export const AdminPurchaseManagementPage = () => {
     const list = [];
     const add = (v) => {
       const cleaned = String(v || '').trim();
-      if (!cleaned) return;
+      if (!cleaned || /^others?$/i.test(cleaned)) return;
       const key = cleaned.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
@@ -95,6 +98,7 @@ export const AdminPurchaseManagementPage = () => {
     };
     DEFAULT_CATEGORIES.forEach(add);
     (dynamicCategories || []).forEach((c) => add(c.name));
+    list.push('Others');
     return list;
   }, [dynamicCategories]);
 
@@ -145,7 +149,9 @@ export const AdminPurchaseManagementPage = () => {
     setEditingId(rec._id);
     setFormData({
       productName: rec.productName || '',
+      companyName: rec.companyName || '',
       productCategory: rec.productCategory || 'Bearings',
+      customCategory: '',
       brand: rec.brand || '',
       partNumber: rec.partNumber || '',
       quantity: String(rec.quantity ?? 1),
@@ -154,6 +160,7 @@ export const AdminPurchaseManagementPage = () => {
       supplierName: rec.supplierName || '',
       supplierPhone: rec.supplierPhone || '',
       supplierEmail: rec.supplierEmail || '',
+      notificationEmail: rec.notificationEmail || rec.supplierEmail || '',
       supplierGstin: rec.supplierGstin || '',
       supplierAddress: rec.supplierAddress || '',
       purchaseDate: rec.purchaseDate ? new Date(rec.purchaseDate).toISOString().split('T')[0] : '',
@@ -168,14 +175,25 @@ export const AdminPurchaseManagementPage = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (!formData.companyName.trim()) {
+      showErrorAlert('Validation Error', 'Company Name is mandatory. Please enter the company name.');
+      return;
+    }
     if (!formData.productName.trim() || !formData.supplierName.trim()) {
       showErrorAlert('Validation Error', 'Product Name and Supplier Name are required.');
+      return;
+    }
+    if (/^others?$/i.test(formData.productCategory) && !formData.customCategory.trim()) {
+      showErrorAlert('Validation Error', 'Please enter the new category name when "Others" is selected.');
       return;
     }
     setSaving(true);
     try {
       const payload = {
         ...formData,
+        companyName: formData.companyName.trim(),
+        customCategory: formData.customCategory.trim(),
+        notificationEmail: (formData.notificationEmail || formData.supplierEmail || '').trim(),
         quantity: Number(formData.quantity),
         unitPrice: Number(formData.unitPrice),
         totalPrice: computedTotalPrice,
@@ -184,8 +202,11 @@ export const AdminPurchaseManagementPage = () => {
         await api.put(`/purchase-records/${editingId}`, payload);
         showSuccessAlert('Purchase Updated', 'Purchase record has been updated successfully.');
       } else {
-        await api.post('/purchase-records', payload);
-        showSuccessAlert('Purchase Recorded', 'Product purchase entry saved to database.');
+        const res = await api.post('/purchase-records', payload);
+        showSuccessAlert(
+          'Purchase Recorded',
+          res.data?.message || 'Product purchase entry saved to database.'
+        );
       }
       setIsFormOpen(false);
       fetchRecords();
@@ -382,7 +403,13 @@ export const AdminPurchaseManagementPage = () => {
                     </td>
                     <td className="py-3 px-4">
                       <p className="font-bold text-slate-800">{rec.supplierName}</p>
+                      {rec.companyName && <p className="text-[11px] font-semibold text-primary">{rec.companyName}</p>}
                       {rec.supplierPhone && <p className="text-[10px] font-mono text-slate-500">{rec.supplierPhone}</p>}
+                      {rec.supplierEmail && (
+                        <a href={`mailto:${rec.supplierEmail}`} className="text-[10px] text-primary hover:underline block">
+                          {rec.supplierEmail}
+                        </a>
+                      )}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-700">
                       {rec.invoiceNumber || '—'}
@@ -443,7 +470,17 @@ export const AdminPurchaseManagementPage = () => {
           <div className="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
             <h4 className="font-black text-navy uppercase tracking-wider text-[11px]">Product Information</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <label className="space-y-1 sm:col-span-2">
+              <label className="space-y-1 sm:col-span-2 lg:col-span-1">
+                <span className="font-bold text-slate-700">Company Name *</span>
+                <input
+                  required
+                  value={formData.companyName}
+                  onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
+                  placeholder="e.g. Balumuni Mills Pvt Ltd"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-semibold"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2 lg:col-span-2">
                 <span className="font-bold text-slate-700">Product Name *</span>
                 <input
                   required
@@ -466,6 +503,18 @@ export const AdminPurchaseManagementPage = () => {
                   ))}
                 </select>
               </label>
+              {/^others?$/i.test(formData.productCategory) && (
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-bold text-primary">Enter New Category Name *</span>
+                  <input
+                    required
+                    value={formData.customCategory}
+                    onChange={(e) => setFormData({ ...formData, customCategory: e.target.value })}
+                    placeholder="e.g. Couplings / Oil Seals (saved automatically for future use)"
+                    className="w-full px-3 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold"
+                  />
+                </label>
+              )}
               <label className="space-y-1">
                 <span className="font-bold text-slate-700">Brand</span>
                 <input
@@ -572,7 +621,17 @@ export const AdminPurchaseManagementPage = () => {
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
                 />
               </label>
-              <label className="space-y-1 sm:col-span-2">
+              <label className="space-y-1">
+                <span className="font-bold text-slate-700">Notification Email (Purchase Alert)</span>
+                <input
+                  type="email"
+                  value={formData.notificationEmail}
+                  onChange={(e) => setFormData({ ...formData, notificationEmail: e.target.value })}
+                  placeholder="Auto-sends email on save"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                />
+              </label>
+              <label className="space-y-1">
                 <span className="font-bold text-slate-700">Supplier Address</span>
                 <input
                   value={formData.supplierAddress}
@@ -685,7 +744,8 @@ export const AdminPurchaseManagementPage = () => {
               <div><span className="text-slate-500 block">Supplier Name</span><strong>{viewingRecord.supplierName}</strong></div>
               <div><span className="text-slate-500 block">Supplier Phone</span><strong className="font-mono">{viewingRecord.supplierPhone || '—'}</strong></div>
               <div><span className="text-slate-500 block">Supplier GSTIN</span><strong className="font-mono">{viewingRecord.supplierGstin || '—'}</strong></div>
-              <div><span className="text-slate-500 block">Supplier Email</span><strong>{viewingRecord.supplierEmail || '—'}</strong></div>
+              <div><span className="text-slate-500 block">Company Name</span><strong className="text-navy">{viewingRecord.companyName || '—'}</strong></div>
+              <div><span className="text-slate-500 block">Supplier Email</span>{viewingRecord.supplierEmail ? <a href={`mailto:${viewingRecord.supplierEmail}`} className="font-bold text-primary hover:underline">{viewingRecord.supplierEmail}</a> : <strong>—</strong>}</div>
               <div className="col-span-2"><span className="text-slate-500 block">Supplier Address</span><strong>{viewingRecord.supplierAddress || '—'}</strong></div>
               <div><span className="text-slate-500 block">Purchase Date</span><strong>{formatDate(viewingRecord.purchaseDate)}</strong></div>
               <div><span className="text-slate-500 block">Invoice / Bill No.</span><strong className="font-mono">{viewingRecord.invoiceNumber || '—'}</strong></div>

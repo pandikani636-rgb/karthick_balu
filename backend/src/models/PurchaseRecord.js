@@ -7,6 +7,12 @@ const purchaseRecordSchema = new mongoose.Schema(
       required: [true, 'Product Name is required'],
       trim: true,
     },
+    companyName: {
+      type: String,
+      required: [true, 'Company Name is required'],
+      trim: true,
+      index: true,
+    },
     productCategory: {
       type: String,
       required: [true, 'Product Category is required'],
@@ -56,6 +62,12 @@ const purchaseRecordSchema = new mongoose.Schema(
       default: '',
     },
     supplierEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+    },
+    notificationEmail: {
       type: String,
       trim: true,
       lowercase: true,

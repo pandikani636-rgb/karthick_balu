@@ -116,6 +116,7 @@ export const AdminEnquiriesPage = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [modalLoading, setModalLoading] = useState(false);
   const handledDeepLinkRef = useRef('');
+  const inlinePanelRef = useRef(null);
 
   const fetchEnquiries = useCallback(
     async (overrideSearch) => {
@@ -123,6 +124,7 @@ export const AdminEnquiriesPage = () => {
       const querySearch = overrideSearch !== undefined ? overrideSearch : search;
       try {
         const res = await adminService.getEnquiries({
+          layer: 'enquiry',
           search: querySearch.trim() || undefined,
           status: statusFilter || undefined,
           type: typeFilter || undefined,
@@ -175,9 +177,17 @@ export const AdminEnquiriesPage = () => {
     }
   };
 
+  const scrollToInlinePanel = () => {
+    setTimeout(() => {
+      inlinePanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const handleOpenView = (enquiry) => {
     setViewingEnquiry(enquiry);
+    setIsEditModalOpen(false);
     setIsViewModalOpen(true);
+    scrollToInlinePanel();
   };
 
   const handleOpenEdit = (enquiry) => {
@@ -185,6 +195,7 @@ export const AdminEnquiriesPage = () => {
     setEditForm(createEditFormState(enquiry));
     setIsViewModalOpen(false);
     setIsEditModalOpen(true);
+    scrollToInlinePanel();
   };
 
   // Support deep links from Dashboard: /admin/enquiries?view=<id> or ?edit=<id>
@@ -467,7 +478,15 @@ export const AdminEnquiriesPage = () => {
                               {enq.quotationNumber ? `QT: ${enq.quotationNumber}` : ''}
                             </p>
                           )}
-                          <p className="text-secondaryText">{enq.email}</p>
+                          {enq.email ? (
+                            <a
+                              href={`mailto:${enq.email}`}
+                              className="text-primary hover:underline font-medium block truncate max-w-[220px]"
+                              title={`Send email to ${enq.email}`}
+                            >
+                              {enq.email}
+                            </a>
+                          ) : null}
                           {enq.companyName && <p className="text-primary font-semibold">{enq.companyName}</p>}
                           {enq.phone && <p className="text-slate-400">{enq.phone}</p>}
                         </td>
@@ -558,6 +577,8 @@ export const AdminEnquiriesPage = () => {
         )}
       </div>
 
+      {/* Scroll Anchor for Inline View/Edit Panel */}
+      <div ref={inlinePanelRef} className="scroll-mt-24" />
       {/* Inline View Enquiry Details Panel (directly inside Enquiry page, no popup modal) */}
       {isViewModalOpen && viewingEnquiry && (() => {
         const typeBadge = getTypeBadge(viewingEnquiry.enquiryType);
@@ -608,7 +629,9 @@ export const AdminEnquiriesPage = () => {
                   <p className="font-bold text-sm text-navy">{viewingEnquiry.name}</p>
                   <p className="flex items-center gap-1.5 text-secondaryText">
                     <Mail className="w-3.5 h-3.5 shrink-0" />
-                    <span>{viewingEnquiry.email}</span>
+                    <a href={`mailto:${viewingEnquiry.email}`} className="text-primary hover:underline font-medium">
+                      {viewingEnquiry.email}
+                    </a>
                   </p>
                   <p className="flex items-center gap-1.5 text-secondaryText">
                     <Phone className="w-3.5 h-3.5 shrink-0" />

@@ -19,7 +19,7 @@ const normalizeCategoryDiscounts = (raw) => {
 
 const syncCustomerTypeAcrossEnquiries = async (user) => {
   if (!user) return;
-  const targetType = user.isNewUser === false && !user.isNonDiscount ? 'existing' : user.isNewUser === false ? 'existing' : 'new';
+  const targetType = user.isNewUser === false ? 'existing' : 'new';
   const matchOr = [{ customer: user._id }];
   if (user.email) matchOr.push({ email: user.email.toLowerCase() });
   if (user.phone && String(user.phone).trim().length >= 6) {
@@ -39,15 +39,8 @@ export const getAllCustomers = async (req, res, next) => {
 
     if (customerFilter === 'new') {
       query.isNewUser = true;
-      query.isNonDiscount = { $ne: true };
     } else if (customerFilter === 'existing') {
       query.isNewUser = false;
-      query.isNonDiscount = { $ne: true };
-    } else if (customerFilter === 'non_discount') {
-      query.$or = [
-        { isNonDiscount: true },
-        { customDiscountPercentage: 0, markupPercentage: 0, isNewUser: false },
-      ];
     }
 
     if (search) {

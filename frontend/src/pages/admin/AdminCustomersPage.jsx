@@ -60,7 +60,7 @@ export const AdminCustomersPage = () => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [customerFilter, setCustomerFilter] = useState('all'); // 'all' | 'new' | 'existing' | 'non_discount'
+  const [customerFilter, setCustomerFilter] = useState('all'); // 'all' | 'new' | 'existing'
 
   // Edit Customer Details Modal
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
@@ -79,7 +79,8 @@ export const AdminCustomersPage = () => {
     country: 'India',
     deliveryAddress: '',
     transportDetails: '',
-    customerType: 'existing', // 'new' | 'existing' | 'non_discount'
+    customerType: 'existing', // 'new' | 'existing'
+    customDiscountPercentage: 0,
     notes: '',
     categoryDiscounts: [],
   });
@@ -173,11 +174,8 @@ export const AdminCustomersPage = () => {
   }, []);
 
   const handleOpenEditCustomer = (c) => {
-    const derivedType = c.isNonDiscount
-      ? 'non_discount'
-      : c.isNewUser || c.pricingTier === 'new_user'
-      ? 'new'
-      : 'existing';
+    const derivedType =
+      c.isNewUser || c.pricingTier === 'new_user' ? 'new' : 'existing';
     setEditProfileForm({
       _id: c._id,
       name: c.name || '',
@@ -193,6 +191,7 @@ export const AdminCustomersPage = () => {
       deliveryAddress: c.deliveryAddress || '',
       transportDetails: c.transportDetails || '',
       customerType: derivedType,
+      customDiscountPercentage: Number(c.customDiscountPercentage) || 0,
       notes: c.notes || '',
       categoryDiscounts: Array.isArray(c.categoryDiscounts)
         ? c.categoryDiscounts.map((d) => ({ category: d.category, discountPercentage: Number(d.discountPercentage) || 0 }))
@@ -244,7 +243,6 @@ export const AdminCustomersPage = () => {
     }
     setEditProfileSaving(true);
     try {
-      const isNonDiscount = editProfileForm.customerType === 'non_discount';
       const isNewUser = editProfileForm.customerType === 'new';
       await adminService.updateCustomerProfile(editProfileForm._id, {
         name: editProfileForm.name.trim(),
@@ -263,7 +261,8 @@ export const AdminCustomersPage = () => {
         transportDetails: editProfileForm.transportDetails.trim(),
         notes: editProfileForm.notes.trim(),
         isNewUser,
-        isNonDiscount,
+        isNonDiscount: false,
+        customDiscountPercentage: Math.max(0, Math.min(100, Number(editProfileForm.customDiscountPercentage) || 0)),
         pricingTier: isNewUser ? 'new_user' : 'existing_standard',
         categoryDiscounts: editProfileForm.categoryDiscounts || [],
       });
@@ -397,14 +396,13 @@ export const AdminCustomersPage = () => {
         </div>
       </div>
 
-      {/* Required 4 Filters: All | New Customer | Existing Customer | Non-Discount Customer */}
+      {/* Filters: All | New Customer | Existing Customer */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           {[
             { key: 'all', label: 'All' },
             { key: 'new', label: 'New Customer' },
             { key: 'existing', label: 'Existing Customer' },
-            { key: 'non_discount', label: 'Non-Discount Customer' },
           ].map((f) => (
             <button
               key={f.key}
@@ -481,6 +479,7 @@ export const AdminCustomersPage = () => {
                     <th className="py-3.5 px-4">Address</th>
                     <th className="py-3.5 px-4">Delivery Address</th>
                     <th className="py-3.5 px-4">Transport</th>
+                    <th className="py-3.5 px-4 text-center">Discount %</th>
                     <th className="py-3.5 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -494,16 +493,12 @@ export const AdminCustomersPage = () => {
                     ]
                       .filter(Boolean)
                       .join(', ');
-                    const badgeLabel = c.isNonDiscount
-                      ? 'Non-Discount'
-                      : c.isNewUser || c.pricingTier === 'new_user'
-                      ? 'New Customer'
-                      : 'Existing Customer';
-                    const badgeCls = c.isNonDiscount
-                      ? 'bg-slate-100 text-slate-700 border-slate-300'
-                      : c.isNewUser || c.pricingTier === 'new_user'
+                    const isNewCustomer = Boolean(c.isNewUser || c.pricingTier === 'new_user');
+                    const badgeLabel = isNewCustomer ? 'New Customer' : 'Existing Customer';
+                    const badgeCls = isNewCustomer
                       ? 'bg-amber-50 text-amber-800 border-amber-200'
                       : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                    const overallDisc = Number(c.customDiscountPercentage) || 0;
                     return (
                       <tr
                         key={c._id}
@@ -518,12 +513,26 @@ export const AdminCustomersPage = () => {
                             <div>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <p className="font-bold text-darkText text-sm">{c.name}</p>
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border ${badgeCls}`}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserType(c)}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase border cursor-pointer hover:opacity-80 transition-opacity ${badgeCls}`}
+                                  title="Click to switch between New Customer and Existing Customer (syncs across entire app)"
+                                >
                                   {badgeLabel}
-                                </span>
+                                </button>
                               </div>
                               <p className="text-[11px] text-secondaryText">
-                                {c.companyName ? `${c.companyName} • ` : ''}{c.email}
+                                {c.companyName ? `${c.companyName} • ` : ''}
+                                {c.email ? (
+                                  <a
+                                    href={`mailto:${c.email}`}
+                                    className="text-primary hover:underline font-medium"
+                                    title={`Send email to ${c.email}`}
+                                  >
+                                    {c.email}
+                                  </a>
+                                ) : null}
                               </p>
                               {c.phone && <p className="text-[10px] font-mono text-slate-500">{c.phone}</p>}
                             </div>
@@ -545,21 +554,36 @@ export const AdminCustomersPage = () => {
                           {c.deliveryAddress || formattedAddress || 'Not provided'}
                         </td>
 
-                        {/* 5. Transport & Category Discounts */}
+                        {/* 5. Transport */}
                         <td className="py-3.5 px-4 text-slate-700 font-semibold">
                           <div>{c.transportDetails || '—'}</div>
-                          {Array.isArray(c.categoryDiscounts) && c.categoryDiscounts.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {c.categoryDiscounts.map((cd) => (
-                                <span
-                                  key={cd.category}
-                                  className="px-1.5 py-0.5 rounded bg-blue-50 text-primary border border-blue-200 font-mono text-[9px] font-black"
-                                >
-                                  {cd.category}: {cd.discountPercentage}%
-                                </span>
-                              ))}
-                            </div>
-                          )}
+                        </td>
+
+                        {/* 6. Discount % Column */}
+                        <td className="py-3.5 px-4 text-center">
+                          <div className="flex flex-col items-center gap-1">
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-black border ${
+                                overallDisc > 0
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}
+                            >
+                              {overallDisc > 0 ? `${overallDisc}% OFF` : 'Default'}
+                            </span>
+                            {Array.isArray(c.categoryDiscounts) && c.categoryDiscounts.length > 0 && (
+                              <div className="flex flex-wrap justify-center gap-1">
+                                {c.categoryDiscounts.map((cd) => (
+                                  <span
+                                    key={cd.category}
+                                    className="px-1.5 py-0.5 rounded bg-blue-50 text-primary border border-blue-200 font-mono text-[9px] font-black"
+                                  >
+                                    {cd.category}: {cd.discountPercentage}%
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </td>
 
                         {/* Actions: Edit, View */}
@@ -779,7 +803,14 @@ export const AdminCustomersPage = () => {
                   </h3>
                   <p className="text-slate-600 font-medium">
                     {selectedCustomerDetail.user?.companyName ? `${selectedCustomerDetail.user.companyName} • ` : ''}
-                    {selectedCustomerDetail.user?.email}
+                    {selectedCustomerDetail.user?.email ? (
+                      <a
+                        href={`mailto:${selectedCustomerDetail.user.email}`}
+                        className="text-primary hover:underline font-semibold"
+                      >
+                        {selectedCustomerDetail.user.email}
+                      </a>
+                    ) : null}
                   </p>
                   <p className="text-primary font-mono font-bold mt-0.5">
                     {selectedCustomerDetail.user?.phone || 'No phone recorded'}
@@ -1106,8 +1137,20 @@ export const AdminCustomersPage = () => {
               >
                 <option value="new">New Customer</option>
                 <option value="existing">Existing Customer</option>
-                <option value="non_discount">Non-Discount Customer</option>
               </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-700">Assigned Discount (%)</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.5"
+                value={editProfileForm.customDiscountPercentage}
+                onChange={(e) => setEditProfileForm({ ...editProfileForm, customDiscountPercentage: e.target.value })}
+                placeholder="e.g. 48"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
+              />
             </label>
             <label className="space-y-1">
               <span className="font-bold text-slate-700">Email Address *</span>

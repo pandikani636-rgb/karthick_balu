@@ -1,4 +1,5 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { PdfCatalog } from '../models/PdfCatalog.js';
 import { Service } from '../models/Service.js';
@@ -1942,5 +1943,82 @@ export const updateCatalogDiscount = async (req, res, next) => {
     });
   } catch (err) {
     next(err);
+  }
+};
+
+/**
+ * Reliable PDF binary streaming endpoint for both public and admin catalog viewers.
+ * Searches local disk storage (uploads, catalogs, temp dir) first, then proxies
+ * remote HTTPS URLs (e.g. Cloudinary) server-side to avoid browser CORS / path failures.
+ */
+export const streamPdfCatalogFile = async (req, res, next) => {
+  try {
+    const catalog = await PdfCatalog.findById(req.params.id).select('title fileName fileUrl');
+    if (!catalog) {
+      return res.status(404).json({ success: false, message: 'PDF catalog not found.' });
+    }
+
+    const candidateNames = [];
+    if (catalog.fileUrl) {
+      const cleanUrl = String(catalog.fileUrl).split('?')[0];
+      candidateNames.push(path.basename(cleanUrl));
+      try {
+        candidateNames.push(decodeURIComponent(path.basename(cleanUrl)));
+      } catch {
+        // ignore malformed URI
+      }
+    }
+    if (catalog.fileName) {
+      candidateNames.push(path.basename(catalog.fileName));
+    }
+
+    const searchDirs = [
+      path.resolve(process.cwd(), 'backend', 'public', 'uploads'),
+      path.resolve(process.cwd(), 'public', 'uploads'),
+      path.resolve(process.cwd(), 'backend', 'public', 'catalogs'),
+      path.resolve(process.cwd(), 'public', 'catalogs'),
+      path.resolve(process.cwd(), 'frontend', 'public', 'catalogs'),
+      path.join(os.tmpdir(), 'bizzolution_uploads'),
+    ];
+
+    for (const name of [...new Set(candidateNames.filter(Boolean))]) {
+      if (name === '.' || name === '..' || name.includes('..')) continue;
+      for (const dir of searchDirs) {
+        const fullPath = path.join(dir, name);
+        if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+          const safeFileName = (catalog.fileName || name).replace(/["\r\n]/g, '');
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          return fs.createReadStream(fullPath).pipe(res);
+        }
+      }
+    }
+
+    if (catalog.fileUrl && /^https?:\/\//i.test(catalog.fileUrl)) {
+      try {
+        const upstream = await fetch(catalog.fileUrl);
+        if (upstream.ok) {
+          const arrBuf = await upstream.arrayBuffer();
+          const buf = Buffer.from(arrBuf);
+          if (buf.length > 4 && buf.subarray(0, 4).toString('ascii') === '%PDF') {
+            const safeFileName = (catalog.fileName || 'catalog.pdf').replace(/["\r\n]/g, '');
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+            return res.end(buf);
+          }
+        }
+      } catch (proxyErr) {
+        console.warn('[PDF Stream Proxy Warning]', proxyErr.message);
+      }
+    }
+
+    return res.status(404).json({
+      success: false,
+      message: 'PDF binary file is not stored on this server. Please re-upload the PDF file in Admin PDF Catalog Import.',
+    });
+  } catch (error) {
+    next(error);
   }
 };

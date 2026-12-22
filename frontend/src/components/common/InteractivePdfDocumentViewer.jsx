@@ -13,7 +13,7 @@ import {
   MousePointerClick,
 } from 'lucide-react';
 import { Spinner } from './Spinner';
-import { getAssetUrl } from '../../services/api';
+import { getAssetUrl, API_BASE_URL } from '../../services/api';
 import { compactSearchStr, alphaNumSearchStr } from '../../utils/officialBrandsData';
 
 // Configure PDF.js worker (uses local self-hosted worker for 100% reliable rendering)
@@ -51,6 +51,7 @@ const getItemRect = (viewport, item, scale) => {
  */
 export const InteractivePdfDocumentViewer = ({
   pdfUrl,
+  catalogId = '',
   title = 'Official Manufacturer Price List',
   fileName = 'Catalog.pdf',
   searchTerm = '',
@@ -94,7 +95,7 @@ export const InteractivePdfDocumentViewer = ({
     pageTextDataRef.current = {};
 
     const loadPdfData = async () => {
-      if (!pdfUrl) {
+    if (!pdfUrl && !catalogId) {
         if (!isCancelled) {
           setError('PDF Not Found');
           setLoading(false);
@@ -102,8 +103,15 @@ export const InteractivePdfDocumentViewer = ({
         return;
       }
 
-      // Build candidate URLs to try in order
+      // Build candidate URLs to try in order (prioritize reliable backend streaming endpoint when catalogId is provided)
       const candidates = [];
+
+      if (catalogId) {
+        candidates.push(`${API_BASE_URL}/pdf-catalog/${catalogId}/file`);
+        if (typeof window !== 'undefined') {
+          candidates.push(`${window.location.origin}/api/v1/pdf-catalog/${catalogId}/file`);
+        }
+      }
 
       if (pdfUrl.startsWith('http://') || pdfUrl.startsWith('https://')) {
         candidates.push(pdfUrl);
@@ -190,7 +198,7 @@ export const InteractivePdfDocumentViewer = ({
     return () => {
       isCancelled = true;
     };
-  }, [pdfUrl]);
+  }, [pdfUrl, catalogId]);
 
   // Search across all pages in the PDF document (supports space-less queries like "A18" matching "A 18")
   const performSearch = useCallback(

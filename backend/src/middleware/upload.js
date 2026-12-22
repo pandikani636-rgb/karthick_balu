@@ -70,9 +70,14 @@ export const processUploadedFile = async (file, req) => {
 
   if (isCloudinaryConfigured) {
     try {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      const isRawDoc =
+        file.mimetype === 'application/pdf' ||
+        ['.pdf', '.xlsx', '.xls', '.docx', '.doc', '.csv', '.txt'].includes(ext);
       const result = await cloudinary.uploader.upload(file.path, {
         folder: 'bizzolution',
         use_filename: true,
+        resource_type: isRawDoc ? 'raw' : 'auto',
       });
       // Optionally clean up local temp file
       if (fs.existsSync(file.path)) {

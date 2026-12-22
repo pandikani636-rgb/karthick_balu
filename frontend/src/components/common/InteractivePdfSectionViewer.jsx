@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   Search,
@@ -2534,9 +2535,11 @@ export const InteractivePdfSectionViewer = ({
         </div>
       )}
 
-      {/* Official B2B Quotation Generation Modal */}
-      {isOrderModalOpen && (selectedProduct || cartItems.length > 0) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn overflow-y-auto">
+      {/* Official B2B Quotation Generation Modal (Portaled above Footer) */}
+      {isOrderModalOpen && (selectedProduct || cartItems.length > 0) &&
+        typeof document !== 'undefined' &&
+        createPortal(
+        <div className="fixed inset-0 z-[1000] flex items-start justify-center pt-6 sm:pt-10 pb-6 px-4 bg-slate-900/75 backdrop-blur-xs animate-fadeIn overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5 my-8">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
@@ -2733,7 +2736,8 @@ export const InteractivePdfSectionViewer = ({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
     </div>

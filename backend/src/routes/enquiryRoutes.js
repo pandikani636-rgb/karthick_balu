@@ -7,6 +7,8 @@ import {
   rejectQuotation,
   getMyCustomerQuotations,
   deleteEnquiry,
+  deleteQuotation,
+  deleteInvoice,
   adminCreateQuotation,
   updateQuotation,
   generateInvoiceFromQuotation,
@@ -32,6 +34,8 @@ router.put('/:id', authenticate, authorize(ROLES.ADMIN), updateQuotation);
 router.patch('/:id', authenticate, authorize(ROLES.ADMIN), updateQuotation);
 router.post('/:id/generate-invoice', authenticate, authorize(ROLES.ADMIN), generateInvoiceFromQuotation);
 router.post('/:id/send-email', authenticate, authorize(ROLES.ADMIN), sendQuotationEmail);
+router.delete('/:id/quotation', authenticate, authorize(ROLES.ADMIN), deleteQuotation);
+router.delete('/:id/invoice', authenticate, authorize(ROLES.ADMIN), deleteInvoice);
 router.delete('/:id', authenticate, authorize(ROLES.ADMIN), deleteEnquiry);
 
 export default router;

@@ -139,6 +139,7 @@ export const AdminQuotationsPage = () => {
       const res = await api.get('/enquiries', {
         params: {
           type: 'rfq',
+          layer: 'quotation',
           page,
           limit: 10,
           search: search.trim() || undefined,
@@ -223,9 +224,12 @@ export const AdminQuotationsPage = () => {
     }
   }, [activeTab]);
 
-  // Format Sequential Quotation Number: QT-[Sequential Number]-[Month]-[Year]
+  // Format Sequential Quotation Number: preserve QUO-001-12-2026 atomic format
   const formatQuotationNumber = (q) => {
-    if (!q) return 'QT-1-11-26';
+    if (!q) return 'QUO-001-12-2026';
+    if (q.quotationNumber && /^QUO-/i.test(String(q.quotationNumber).trim())) {
+      return String(q.quotationNumber).trim();
+    }
     if (q.quotationNumber) {
       const cleaned = q.quotationNumber
         .replace(/^ENQ\s*No:?\s*/i, '')
@@ -236,9 +240,9 @@ export const AdminQuotationsPage = () => {
     }
     const seq = q.monthlySequence || 1;
     const d = q.createdAt ? new Date(q.createdAt) : new Date();
-    const month = d.getMonth() + 1;
-    const year = String(d.getFullYear()).slice(-2);
-    return `QT-${seq}-${month}-${year}`;
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = String(d.getFullYear());
+    return `QUO-${String(seq).padStart(3, '0')}-${month}-${year}`;
   };
 
   // Format Enquiry Number strictly as: {seq}/{month}/{year} (e.g. 1/11/26)
@@ -503,15 +507,15 @@ export const AdminQuotationsPage = () => {
 
   const handleDeleteQuotation = async (q) => {
     const confirmed = await showConfirmDialog(
-      'Delete Quotation?',
-      `Permanently delete ${formatQuotationNumber(q)} (${q.companyName || q.name || 'Customer'})? This action cannot be undone.`
+      'Delete Quotation Only?',
+      `Delete ${formatQuotationNumber(q)} (${q.companyName || q.name || 'Customer'})? The linked Enquiry and Invoice will remain unchanged.`
     );
     if (!confirmed) return;
 
     try {
-      const res = await api.delete(`/enquiries/${q._id}`);
+      const res = await api.delete(`/enquiries/${q._id}/quotation`);
       if (res.data?.success) {
-        showToast('Quotation deleted successfully');
+        showToast('Quotation deleted independently');
         if (viewingQuotation?._id === q._id) {
           setViewingQuotation(null);
         }
@@ -876,7 +880,18 @@ export const AdminQuotationsPage = () => {
                               </span>
                             </div>
                             <p className="text-[11px] text-secondaryText">
-                              {q.companyName ? `${q.companyName} • ` : ''}{q.phone || q.email}
+                              {q.companyName ? `${q.companyName} • ` : ''}
+                              {q.phone ? `${q.phone}${q.email ? ' • ' : ''}` : ''}
+                              {q.email ? (
+                                <a
+                                  href={`mailto:${q.email}`}
+                                  className="text-primary hover:underline font-medium"
+                                  onClick={(e) => e.stopPropagation()}
+                                  title={`Send email to ${q.email}`}
+                                >
+                                  {q.email}
+                                </a>
+                              ) : null}
                             </p>
                             {q.deliveryLocation && (
                               <span className="text-[10px] text-slate-400 block font-medium">
@@ -1207,7 +1222,7 @@ export const AdminQuotationsPage = () => {
               <div className="bg-slate-900 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 shrink-0 print:hidden">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="text-xs font-black uppercase tracking-wider text-amber-400">
-                    DOCUMENT VIEWER:
+                    {viewMode === 'invoice' ? 'INVOICE' : 'QUOTATION'}:
                   </span>
                   <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl">
                     <button
@@ -1264,11 +1279,11 @@ export const AdminQuotationsPage = () => {
               </div>
 
               {/* Independently Scrollable Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 bg-slate-50/60 print:p-0 print:overflow-visible">
+              <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${viewMode === 'excel' ? 'p-3 sm:p-5 bg-slate-50/60' : 'p-0 bg-white'} print:p-0 print:overflow-visible`}>
                 {viewMode === 'excel' ? (
                   <QuotationExcelViewer
                     data={viewingQuotation}
-                    mode={viewingQuotation.invoiceGenerated ? 'invoice' : 'quotation'}
+                    mode="quotation"
                     onClose={() => setViewingQuotation(null)}
                     onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
                     onSendEmail={() => handleSendEmail(viewingQuotation)}
@@ -1276,7 +1291,7 @@ export const AdminQuotationsPage = () => {
                 ) : (
                   <BalumuniInvoice
                     data={viewingQuotation}
-                    mode={viewMode}
+                    mode={viewMode === 'invoice' ? 'invoice' : 'quotation'}
                     onClose={() => setViewingQuotation(null)}
                     onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
                     onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}

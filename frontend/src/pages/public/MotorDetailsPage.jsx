@@ -10,7 +10,7 @@ const MOTOR_TYPE_OPTIONS = ['KW', 'HP'];
 const MOTOR_EFFICIENCY_OPTIONS = ['IE2', 'IE3', 'IE4', 'IE5'];
 const MOTOR_POLE_OPTIONS = ['2', '4', '6', '8'];
 const MOTOR_RPM_OPTIONS = ['150', '1000', '1500', '30000'];
-const MOTOR_CAST_OPTIONS = ['Iron', 'Aluminium'];
+const MOTOR_MATERIAL_OPTIONS = ['Cast Iron', 'Aluminium'];
 const MOTOR_FRAME_OPTIONS = ['Foot', 'Flange'];
 const MOTOR_BRAND_OPTIONS = ['Siemens', 'Crompton', 'ABB', 'Bharat Bijlee', 'Other'];
 
@@ -24,7 +24,7 @@ export const MotorDetailsPage = () => {
     efficiency: 'IE2',
     pole: '4',
     rpm: '1500',
-    cast: 'Iron',
+    material: 'Cast Iron',
     ip: '',
     frame: 'Foot',
     frameLength: '',
@@ -120,7 +120,7 @@ export const MotorDetailsPage = () => {
             <div className="text-xs sm:text-sm text-emerald-950">
               <p className="font-black">Motor details saved successfully!</p>
               <p className="mt-0.5 font-medium">
-                {submittedEntry.type} • {submittedEntry.efficiency} • {submittedEntry.pole} Pole • {submittedEntry.rpm} RPM • {submittedEntry.cast} • IP: {submittedEntry.ip} • {submittedEntry.frame} Frame ({submittedEntry.frameLength})
+                {submittedEntry.type} • {submittedEntry.efficiency} • {submittedEntry.pole} Pole • {submittedEntry.rpm} RPM • {submittedEntry.material || submittedEntry.cast} • IP: {submittedEntry.ip} • {submittedEntry.frame} Frame ({submittedEntry.frameLength})
               </p>
             </div>
           </div>
@@ -210,17 +210,17 @@ export const MotorDetailsPage = () => {
             </select>
           </label>
 
-          {/* 5. Cast */}
+          {/* 5. Material */}
           <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">5. Cast *</span>
+            <span className="font-bold text-slate-800 block">5. Material *</span>
             <select
-              name="cast"
+              name="material"
               required
-              value={formData.cast}
+              value={formData.material}
               onChange={handleChange}
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-slate-50 font-bold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
             >
-              {MOTOR_CAST_OPTIONS.map((opt) => (
+              {MOTOR_MATERIAL_OPTIONS.map((opt) => (
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>

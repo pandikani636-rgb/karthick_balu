@@ -212,7 +212,9 @@ export const BalumuniInvoice = ({
   const doc = data || invoice || enquiry || quotation;
   if (!doc) return null;
 
-  const isInvoiceMode = mode === 'invoice' || Boolean(doc.invoiceGenerated && mode !== 'quotation_only');
+  const isInvoiceMode =
+    mode === 'invoice' ||
+    (mode !== 'quotation' && mode !== 'quotation_only' && Boolean(doc.invoiceGenerated));
   const titleText = isInvoiceMode ? 'INVOICE' : 'QUOTATION';
 
   // Format Sequential Enquiry Number in user's requested format: {nth Quotation}/{nth Month}/{2-digit Year}
@@ -1134,9 +1136,9 @@ export const BalumuniInvoice = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Top Action Toolbar — Sticky/Fixed while scrolling document */}
-      <div className="sticky top-0 z-20 flex flex-wrap justify-between items-center bg-slate-100/95 backdrop-blur-sm p-3 rounded-2xl border border-slate-300 shadow-sm print:hidden gap-3">
+    <div className="space-y-0">
+      {/* Top Action Toolbar — Flush sticky header with solid background so scrolled text never peeks behind */}
+      <div className="sticky top-0 z-20 flex flex-wrap justify-between items-center bg-slate-100 px-4 py-3 border-b border-slate-300 shadow-sm print:hidden gap-3">
         <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-xs font-black text-navy uppercase tracking-wider">
@@ -1299,7 +1301,12 @@ export const BalumuniInvoice = ({
             <p className="text-[11px] text-slate-700 leading-snug uppercase">{customerAddress}</p>
             {customerPhone && <p className="text-[11px] text-slate-800">Phone: {customerPhone}</p>}
             {!isInvoiceMode && customerEmail && (
-              <p className="text-[11px] text-slate-600 break-all">Email: {customerEmail}</p>
+              <p className="text-[11px] text-slate-600 break-all">
+                Email:{' '}
+                <a href={`mailto:${customerEmail}`} className="text-primary hover:underline font-medium">
+                  {customerEmail}
+                </a>
+              </p>
             )}
             {customerGstin && (
               <p className="text-[11px] text-slate-800">

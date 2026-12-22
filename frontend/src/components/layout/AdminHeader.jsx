@@ -1,10 +1,50 @@
 import React from 'react';
+import { useLocation } from 'react-router-dom';
 import { Menu, Bell, Shield, User } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { BackButton } from '../common/BackButton';
 
-export const AdminHeader = ({ title = 'Dashboard Overview', subtitle, onToggleSidebar }) => {
+const ROUTE_TITLES = [
+  { path: '/admin/manual-quotation', title: 'Manual Quotation' },
+  { path: '/admin/purchase-management', title: 'Purchase Management' },
+  { path: '/admin/purchases', title: 'Invoice Purchase' },
+  { path: '/admin/motors', title: 'Motor' },
+  { path: '/admin/enquiries', title: 'Enquiry' },
+  { path: '/admin/quotations', title: 'Quotation' },
+  { path: '/admin/invoices', title: 'Invoice' },
+  { path: '/admin/customers', title: 'Customer Directory & Pricing' },
+  { path: '/admin/coupons', title: 'Coupons & Deals' },
+  { path: '/admin/advertisements', title: 'Popups' },
+  { path: '/admin/scrap-prices', title: 'Scrap Materials' },
+  { path: '/admin/ticket-bookings', title: 'Ticket Bookings' },
+  { path: '/admin/labour-insurance', title: 'Labour Insurance' },
+  { path: '/admin/santhi-gears', title: 'Shanthi Gears' },
+  { path: '/admin/vignesh-gears', title: 'Vignesh Gears' },
+  { path: '/admin/pdf-catalog', title: 'PDF Catalog Import' },
+  { path: '/admin/bookings', title: 'Orders & Bookings' },
+  { path: '/admin/services', title: 'Products & Bearings' },
+  { path: '/admin/categories', title: 'Categories' },
+  { path: '/admin/packages', title: 'Packages & Tiers' },
+  { path: '/admin/payments', title: 'Payments' },
+  { path: '/admin/user-uploads', title: 'Customer Uploads' },
+  { path: '/admin/reports', title: 'Reports & Exports' },
+  { path: '/admin/banners', title: 'Hero Banners' },
+  { path: '/admin/content', title: 'FAQs & Content' },
+  { path: '/admin/settings', title: 'Platform Settings' },
+  { path: '/admin', title: 'Dashboard Overview' },
+];
+
+export const AdminHeader = ({ title, subtitle, onToggleSidebar }) => {
   const { user } = useAuth();
+  const location = useLocation();
+  const resolvedTitle =
+    title ||
+    ROUTE_TITLES.find((entry) =>
+      entry.path === '/admin'
+        ? location.pathname === '/admin' || location.pathname === '/admin/'
+        : location.pathname.startsWith(entry.path)
+    )?.title ||
+    'Dashboard Overview';
 
   return (
     <header className="h-20 bg-white border-b border-slate-200 px-6 flex items-center justify-between sticky top-0 z-20">
@@ -17,7 +57,7 @@ export const AdminHeader = ({ title = 'Dashboard Overview', subtitle, onToggleSi
         </button>
         <BackButton inline label="Back" fallbackPath="/admin" />
         <div>
-          <h1 className="text-xl font-bold text-navy">{title}</h1>
+          <h1 className="text-xl font-bold text-navy">{resolvedTitle}</h1>
           {subtitle && <p className="text-xs text-secondaryText">{subtitle}</p>}
         </div>
       </div>

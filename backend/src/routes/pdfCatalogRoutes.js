@@ -10,6 +10,7 @@ import {
   togglePdfCatalogAdminOnly,
   updateCatalogDiscount,
   updatePdfCatalogDetails,
+  streamPdfCatalogFile,
 } from '../controllers/pdfCatalogController.js';
 import { upload } from '../middleware/upload.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -22,6 +23,9 @@ router.get('/', getPublicPdfCatalog);
 
 // Public route to view a specific PDF catalog product by part number
 router.get('/product/:partNumber', getPdfProductByPartNumber);
+
+// Reliable binary PDF streaming endpoint for both public and admin catalog viewers
+router.get('/:id/file', streamPdfCatalogFile);
 
 // Admin PDF Catalog Management - accepts single or multiple PDF files
 router.post('/upload', authenticate, authorize(ROLES.ADMIN), upload.any(), uploadPdfCatalog);

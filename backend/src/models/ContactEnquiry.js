@@ -184,6 +184,26 @@ const contactEnquirySchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    hasQuotation: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    enquiryDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    quotationDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    invoiceDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     invoiceNumber: {
       type: String,
       default: '',

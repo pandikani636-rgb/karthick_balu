@@ -75,6 +75,7 @@ export const AdminInvoicesPage = () => {
     try {
       const params = {
         type: 'rfq',
+        layer: 'invoice',
         page: targetPage,
         limit: 10,
         search: search.trim() || undefined,
@@ -234,15 +235,15 @@ export const AdminInvoicesPage = () => {
 
   const handleDeleteInvoiceQuotation = async (q) => {
     const confirmed = await showConfirmDialog(
-      'Delete Record?',
-      `Permanently delete ${q.invoiceNumber || formatQuotationNumber(q)} (${q.companyName || q.name || 'Customer'})?`
+      'Delete Invoice Only?',
+      `Remove invoice ${q.invoiceNumber || ''} (${q.companyName || q.name || 'Customer'})? The linked Enquiry and Quotation will remain unchanged.`
     );
     if (!confirmed) return;
 
     try {
-      const res = await api.delete(`/enquiries/${q._id}`);
+      const res = await api.delete(`/enquiries/${q._id}/invoice`);
       if (res.data?.success) {
-        showToast('Record deleted successfully');
+        showToast('Invoice deleted independently');
         if (viewingQuotation?._id === q._id) {
           setViewingQuotation(null);
         }
@@ -255,8 +256,11 @@ export const AdminInvoicesPage = () => {
 
   // Format Quotation Number
   const formatQuotationNumber = (q) => {
-    if (!q) return 'QT-1-11-26';
-    if (q.invoiceNumber?.startsWith('INV-MAN-')) return 'Manual Invoice';
+    if (!q) return 'QUO-001-12-2026';
+    if (q.quotationNumber && /^QUO-/i.test(String(q.quotationNumber).trim())) {
+      return String(q.quotationNumber).trim();
+    }
+    if (q.invoiceGenerated && !q.quotationNumber) return 'Manual Invoice';
     if (q.quotationNumber) {
       const cleaned = q.quotationNumber
         .replace(/^ENQ\s*No:?\s*/i, '')
@@ -267,9 +271,9 @@ export const AdminInvoicesPage = () => {
     }
     const seq = q.monthlySequence || 1;
     const d = q.createdAt ? new Date(q.createdAt) : new Date();
-    const month = d.getMonth() + 1;
-    const year = String(d.getFullYear()).slice(-2);
-    return `QT-${seq}-${month}-${year}`;
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = String(d.getFullYear());
+    return `QUO-${String(seq).padStart(3, '0')}-${month}-${year}`;
   };
 
   return (
@@ -282,7 +286,7 @@ export const AdminInvoicesPage = () => {
               <Receipt className="w-6 h-6" />
             </span>
             <h1 className="text-xl md:text-2xl font-black text-navy uppercase tracking-tight">
-              Customer Invoices &amp; Billing
+              Invoice
             </h1>
           </div>
           <p className="text-xs text-secondaryText mt-1">
@@ -440,7 +444,17 @@ export const AdminInvoicesPage = () => {
                             </span>
                           </div>
                           <p className="text-[11px] text-slate-500 truncate max-w-[220px]">
-                            {q.companyName ? `${q.companyName} • ` : ''}{q.phone || q.email}
+                            {q.companyName ? `${q.companyName} • ` : ''}
+                            {q.phone ? `${q.phone}${q.email ? ' • ' : ''}` : ''}
+                            {q.email ? (
+                              <a
+                                href={`mailto:${q.email}`}
+                                className="text-primary hover:underline font-medium"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {q.email}
+                              </a>
+                            ) : null}
                           </p>
                           {q.gstin && (
                             <span className="text-[10px] text-slate-500 font-mono font-semibold block">
@@ -768,7 +782,7 @@ export const AdminInvoicesPage = () => {
                 <div className="flex flex-wrap items-center gap-3">
                   <Receipt className="w-5 h-5 text-amber-400" />
                   <span className="font-bold text-sm tracking-wide">
-                    {viewMode === 'invoice' ? 'OFFICIAL TAX INVOICE' : 'OFFICIAL GST QUOTATION'}
+                    {viewMode === 'invoice' ? 'INVOICE' : 'QUOTATION'}
                   </span>
                   <div className="flex items-center gap-1 ml-2 sm:ml-4 bg-slate-800 p-1 rounded-xl">
                     <button
@@ -819,7 +833,7 @@ export const AdminInvoicesPage = () => {
               </div>
 
               {/* Independently Scrollable Invoice / Quotation Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 bg-slate-50/60 print:p-0 print:overflow-visible">
+              <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${viewMode === 'excel' ? 'p-3 sm:p-5 bg-slate-50/60' : 'p-0 bg-white'} print:p-0 print:overflow-visible`}>
                 {viewMode === 'excel' ? (
                   <QuotationExcelViewer
                     data={viewingQuotation}
@@ -829,14 +843,16 @@ export const AdminInvoicesPage = () => {
                     onSendEmail={() => handleSendEmail(viewingQuotation)}
                   />
                 ) : (
-                  <BalumuniInvoice
-                    data={viewingQuotation}
-                    mode={viewMode}
-                    onClose={() => setViewingQuotation(null)}
-                    onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
-                    onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}
-                    onEdit={() => setEditingQuotation(viewingQuotation)}
-                  />
+                  <div className="bg-white">
+                    <BalumuniInvoice
+                      data={viewingQuotation}
+                      mode={viewMode === 'quotation' ? 'quotation' : 'invoice'}
+                      onClose={() => setViewingQuotation(null)}
+                      onGenerateInvoice={() => handleGenerateInvoice(viewingQuotation._id)}
+                      onSendEmail={() => handleSendEmail(viewingQuotation, viewMode)}
+                      onEdit={() => setEditingQuotation(viewingQuotation)}
+                    />
+                  </div>
                 )}
               </div>
             </div>

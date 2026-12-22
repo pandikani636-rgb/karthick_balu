@@ -27,10 +27,10 @@ const motorEntrySchema = new mongoose.Schema(
       required: [true, 'Motor RPM is required'],
       enum: ['150', '1000', '1500', '30000'],
     },
-    cast: {
+    material: {
       type: String,
-      required: [true, 'Motor Cast is required'],
-      enum: ['Iron', 'Aluminium'],
+      required: [true, 'Motor Material is required'],
+      enum: ['Cast Iron', 'Aluminium'],
     },
     ip: {
       type: String,

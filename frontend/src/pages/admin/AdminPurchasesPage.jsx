@@ -1101,7 +1101,10 @@ export const AdminPurchasesPage = () => {
                       </p>
                       {sup.email && (
                         <p className="flex items-center gap-1.5 truncate">
-                          <span className="font-bold text-slate-800">Email:</span> {sup.email}
+                          <span className="font-bold text-slate-800">Email:</span>{' '}
+                          <a href={`mailto:${sup.email}`} className="text-primary hover:underline truncate">
+                            {sup.email}
+                          </a>
                         </p>
                       )}
                       {sup.gstin && (

@@ -1,6 +1,13 @@
 import { MotorEntry } from '../models/MotorEntry.js';
 import { notifyAdmins } from '../services/notificationService.js';
 
+const normalizeMaterialValue = (val) => {
+  const s = String(val || '').trim();
+  if (/^iron$/i.test(s) || /^cast\s*iron$/i.test(s)) return 'Cast Iron';
+  if (/^alumin(i)?um$/i.test(s)) return 'Aluminium';
+  return s;
+};
+
 export const createMotorEntry = async (req, res, next) => {
   try {
     const {
@@ -9,6 +16,7 @@ export const createMotorEntry = async (req, res, next) => {
       efficiency,
       pole,
       rpm,
+      material,
       cast,
       ip,
       frame,
@@ -21,10 +29,12 @@ export const createMotorEntry = async (req, res, next) => {
       notes = '',
     } = req.body;
 
-    if (!type || !efficiency || !pole || !rpm || !cast || !ip || !frame || !frameLength) {
+    const resolvedMaterial = normalizeMaterialValue(material || cast);
+
+    if (!type || !efficiency || !pole || !rpm || !resolvedMaterial || !ip || !frame || !frameLength) {
       return res.status(400).json({
         success: false,
-        message: 'Please fill in all required motor fields: Type, Efficiency, Pole, RPM, Cast, IP, Frame, and Frame Length.',
+        message: 'Please fill in all required motor fields: Type, Efficiency, Pole, RPM, Material, IP, Frame, and Frame Length.',
       });
     }
 
@@ -34,7 +44,7 @@ export const createMotorEntry = async (req, res, next) => {
       efficiency: String(efficiency).trim(),
       pole: String(pole).trim(),
       rpm: String(rpm).trim(),
-      cast: String(cast).trim(),
+      material: resolvedMaterial,
       ip: String(ip).trim(),
       frame: String(frame).trim(),
       frameLength: String(frameLength).trim(),
@@ -49,7 +59,7 @@ export const createMotorEntry = async (req, res, next) => {
 
     await notifyAdmins({
       title: `New Motor Entry (${entry.type} • ${entry.efficiency})`,
-      message: `${entry.customerName || 'User'} submitted motor specs: ${entry.pole} Pole, ${entry.rpm} RPM, ${entry.cast}, IP ${entry.ip}, ${entry.frame} Frame (${entry.frameLength}).`,
+      message: `${entry.customerName || 'User'} submitted motor specs: ${entry.pole} Pole, ${entry.rpm} RPM, ${entry.material}, IP ${entry.ip}, ${entry.frame} Frame (${entry.frameLength}).`,
       type: 'enquiry',
       link: '/admin/motors',
     }).catch(() => {});
@@ -66,12 +76,13 @@ export const createMotorEntry = async (req, res, next) => {
 
 export const getMotorEntries = async (req, res, next) => {
   try {
-    const { search, type, efficiency, cast, frame, status, limit = 200 } = req.query;
+    const { search, type, efficiency, material, cast, frame, status, limit = 200 } = req.query;
     const query = {};
 
     if (type) query.type = type;
     if (efficiency) query.efficiency = efficiency;
-    if (cast) query.cast = cast;
+    const filterMat = normalizeMaterialValue(material || cast);
+    if (filterMat) query.material = filterMat;
     if (frame) query.frame = frame;
     if (status) query.status = status;
 
@@ -113,7 +124,7 @@ export const updateMotorEntry = async (req, res, next) => {
       'efficiency',
       'pole',
       'rpm',
-      'cast',
+      'material',
       'ip',
       'frame',
       'frameLength',
@@ -129,9 +140,13 @@ export const updateMotorEntry = async (req, res, next) => {
       if (req.body[field] !== undefined) {
         if (field === 'quantity') entry[field] = Math.max(1, Number(req.body[field]) || 1);
         else if (field === 'customerEmail') entry[field] = String(req.body[field] || '').trim().toLowerCase();
+        else if (field === 'material') entry[field] = normalizeMaterialValue(req.body[field]);
         else entry[field] = String(req.body[field] || '').trim();
       }
     });
+    if (req.body.material === undefined && req.body.cast !== undefined) {
+      entry.material = normalizeMaterialValue(req.body.cast);
+    }
 
     await entry.save();
 

@@ -1,5 +1,7 @@
+import crypto from 'crypto';
 import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { User } from '../models/User.js';
+import { getNextMonthlyNumber } from '../models/Counter.js';
 import { notifyAdmins, createNotification } from '../services/notificationService.js';
 import {
   sendEmail,
@@ -10,7 +12,60 @@ import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
 import { roundInvoiceAmount } from '../utils/numberUtils.js';
 import { resolveCustomerCategoryDiscount } from '../services/pricingService.js';
 
-const buildUniqueEnquiryRef = async () => {
+const generateUniqueQuotationNumber = async (date = new Date()) => {
+  const { seq, number, month, year } = await getNextMonthlyNumber('QUO', date, async (candidate) =>
+    Boolean(await ContactEnquiry.exists({ quotationNumber: candidate }))
+  );
+  return { seq, number, month, year };
+};
+
+const generateUniqueInvoiceNumber = async (date = new Date()) => {
+  const { seq, number, month, year } = await getNextMonthlyNumber('INV', date, async (candidate) =>
+    Boolean(await ContactEnquiry.exists({ invoiceNumber: candidate }))
+  );
+  return { seq, number, month, year };
+};
+
+const ensureCustomerInDirectory = async ({
+  name,
+  email,
+  phone = '',
+  companyName = '',
+  gstin = '',
+  deliveryLocation = '',
+}) => {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail || !normalizedEmail.includes('@')) return null;
+  if (normalizedEmail.endsWith('@balumuni-client.com') || normalizedEmail === 'sales@balumuni.com') return null;
+
+  let existing = await User.findOne({ email: normalizedEmail });
+  if (existing) return existing;
+
+  try {
+    existing = await User.create({
+      name: String(name || 'Customer').trim().slice(0, 100),
+      email: normalizedEmail,
+      password: crypto.randomBytes(16).toString('hex'),
+      phone: String(phone || '').trim(),
+      role: ROLES.CUSTOMER,
+      companyName: String(companyName || '').trim(),
+      gstin: String(gstin || '').trim().toUpperCase(),
+      deliveryAddress: String(deliveryLocation || '').trim(),
+      isNewUser: true,
+      pricingTier: 'new_user',
+      isActive: true,
+    });
+    return existing;
+  } catch (err) {
+    if (err.code === 11000) {
+      return User.findOne({ email: normalizedEmail });
+    }
+    console.warn('[Auto Customer Directory Sync Warning]', err.message);
+    return null;
+  }
+};
+
+const buildUniqueEnquiryRef = async (includeQuotation = true) => {
   const now = new Date();
   const month = now.getMonth() + 1;
   const year = String(now.getFullYear()).slice(-2);
@@ -24,12 +79,13 @@ const buildUniqueEnquiryRef = async () => {
     seq += 1;
     candidateEnq = `${seq}/${month}/${year}`;
   }
+  const quoRef = includeQuotation ? await generateUniqueQuotationNumber(now) : null;
   return {
     monthlySequence: seq,
     month,
     year,
     enquiryNumber: candidateEnq,
-    quotationNumber: `QT-${seq}-${month}-${year}`,
+    quotationNumber: quoRef ? quoRef.number : '',
   };
 };
 
@@ -56,18 +112,25 @@ export const submitEnquiry = async (req, res, next) => {
     }
 
     const isRfq = enquiryType === 'rfq' || enquiryType === 'bulk_order';
-    const refNums = await buildUniqueEnquiryRef();
+    const refNums = await buildUniqueEnquiryRef(isRfq);
     const enquiryNumber = refNums.enquiryNumber;
     const monthlySequence = refNums.monthlySequence;
     const quotationNumber = isRfq ? refNums.quotationNumber : '';
 
-    // Try finding customer account by token or email
+    // Try finding customer account by token or email, and auto-create Customer Directory record if missing
     let customerId = req.user ? req.user._id : null;
     let userDoc = null;
     if (customerId) {
       userDoc = await User.findById(customerId).select('isNewUser pricingTier isNonDiscount customDiscountPercentage categoryDiscounts');
     } else if (email) {
-      userDoc = await User.findOne({ email: email.toLowerCase() }).select('isNewUser pricingTier isNonDiscount customDiscountPercentage categoryDiscounts');
+      userDoc = await ensureCustomerInDirectory({
+        name,
+        email,
+        phone,
+        companyName,
+        gstin,
+        deliveryLocation,
+      });
       if (userDoc) customerId = userDoc._id;
     }
 
@@ -161,6 +224,10 @@ export const submitEnquiry = async (req, res, next) => {
       enquiryType,
       enquiryNumber,
       quotationNumber,
+      hasQuotation: isRfq,
+      enquiryDeleted: false,
+      quotationDeleted: false,
+      invoiceDeleted: false,
       monthlySequence,
       customer: customerId,
       customerType,
@@ -233,8 +300,27 @@ export const submitEnquiry = async (req, res, next) => {
 
 export const getEnquiries = async (req, res, next) => {
   try {
-    const { status, type, search, page = 1, limit = 10 } = req.query;
+    const { status, type, search, layer, page = 1, limit = 10 } = req.query;
     const query = {};
+
+    if (layer === 'enquiry') {
+      query.enquiryDeleted = { $ne: true };
+    } else if (layer === 'quotation') {
+      query.quotationDeleted = { $ne: true };
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { hasQuotation: true },
+          { enquiryType: { $in: ['rfq', 'bulk_order'] } },
+          { quotationNumber: { $exists: true, $ne: '' } },
+          { status: ENQUIRY_STATUS.APPROVED },
+        ],
+      });
+    } else if (layer === 'invoice') {
+      query.invoiceDeleted = { $ne: true };
+    } else {
+      query.enquiryDeleted = { $ne: true };
+    }
 
     if (status && Object.values(ENQUIRY_STATUS).includes(status)) {
       query.status = status;
@@ -343,14 +429,13 @@ export const approveQuotation = async (req, res, next) => {
       });
     }
 
-    // Ensure unique linked enquiryNumber and quotationNumber upon approval
+    // Ensure unique linked enquiryNumber and independent atomic quotationNumber (QUO-001-MM-YYYY) upon approval
     if (!enquiry.enquiryNumber || !enquiry.quotationNumber) {
-      const refNums = await buildUniqueEnquiryRef();
+      const refNums = await buildUniqueEnquiryRef(!enquiry.quotationNumber);
       if (!enquiry.enquiryNumber) enquiry.enquiryNumber = refNums.enquiryNumber;
       if (!enquiry.monthlySequence) enquiry.monthlySequence = refNums.monthlySequence;
       if (!enquiry.quotationNumber) {
-        const cleanEnq = String(enquiry.enquiryNumber).replace(/\//g, '-');
-        enquiry.quotationNumber = `QT-${cleanEnq}`;
+        enquiry.quotationNumber = refNums.quotationNumber;
       }
     }
 
@@ -359,6 +444,8 @@ export const approveQuotation = async (req, res, next) => {
     }
 
     // Ensure quotation is visible in Quotation Management
+    enquiry.hasQuotation = true;
+    enquiry.quotationDeleted = false;
     enquiry.status = ENQUIRY_STATUS.APPROVED;
     if (approvedPrice !== undefined) enquiry.approvedPrice = roundInvoiceAmount(Number(approvedPrice) || 0);
     if (adminNotes) enquiry.internalNotes = adminNotes;
@@ -505,6 +592,7 @@ export const getMyCustomerQuotations = async (req, res, next) => {
     const quotations = await ContactEnquiry.find({
       $and: [
         { $or: orConditions },
+        { quotationDeleted: { $ne: true } },
         { enquiryType: { $in: ['rfq', 'bulk_order'] } },
         { status: ENQUIRY_STATUS.APPROVED },
       ],
@@ -568,11 +656,55 @@ export const updateEnquiryStatus = async (req, res, next) => {
   }
 };
 
+/**
+ * Independent Deletion Endpoints:
+ * Deleting an Enquiry, Quotation, or Invoice only removes that entity layer
+ * without cascading to the other two linked records.
+ */
+const maybeHardDeleteOrSave = async (enquiry) => {
+  const noEnquiry = Boolean(enquiry.enquiryDeleted);
+  const noQuotation = Boolean(enquiry.quotationDeleted) || !Boolean(enquiry.hasQuotation || enquiry.quotationNumber);
+  const noInvoice = Boolean(enquiry.invoiceDeleted) || !Boolean(enquiry.invoiceGenerated);
+  if (noEnquiry && noQuotation && noInvoice) {
+    await ContactEnquiry.findByIdAndDelete(enquiry._id);
+  } else {
+    await enquiry.save();
+  }
+};
+
 export const deleteEnquiry = async (req, res, next) => {
   try {
-    const enquiry = await ContactEnquiry.findByIdAndDelete(req.params.id);
+    const enquiry = await ContactEnquiry.findById(req.params.id);
     if (!enquiry) return res.status(404).json({ success: false, message: 'Enquiry not found' });
-    res.json({ success: true, message: 'Enquiry deleted successfully' });
+    enquiry.enquiryDeleted = true;
+    await maybeHardDeleteOrSave(enquiry);
+    res.json({ success: true, message: 'Enquiry deleted independently. Linked quotation and invoice remain unchanged.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteQuotation = async (req, res, next) => {
+  try {
+    const enquiry = await ContactEnquiry.findById(req.params.id);
+    if (!enquiry) return res.status(404).json({ success: false, message: 'Quotation not found' });
+    enquiry.quotationDeleted = true;
+    enquiry.hasQuotation = false;
+    await maybeHardDeleteOrSave(enquiry);
+    res.json({ success: true, message: 'Quotation deleted independently. Linked enquiry and invoice remain unchanged.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteInvoice = async (req, res, next) => {
+  try {
+    const enquiry = await ContactEnquiry.findById(req.params.id);
+    if (!enquiry) return res.status(404).json({ success: false, message: 'Invoice not found' });
+    enquiry.invoiceDeleted = true;
+    enquiry.invoiceGenerated = false;
+    await maybeHardDeleteOrSave(enquiry);
+    res.json({ success: true, message: 'Invoice deleted independently. Linked enquiry and quotation remain unchanged.' });
   } catch (error) {
     next(error);
   }
@@ -602,30 +734,35 @@ export const adminCreateQuotation = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Please provide customer name and phone or email' });
     }
 
-    const now = new Date();
-    const month = now.getMonth() + 1;
-    const year = String(now.getFullYear()).slice(-2);
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const countThisMonth = await ContactEnquiry.countDocuments({
-      enquiryType: { $in: ['rfq', 'bulk_order'] },
-      createdAt: { $gte: startOfMonth },
-    });
-    const monthlySequence = countThisMonth + 1;
-    const quotationNumber = `${monthlySequence}/${month}/${year}`;
+    const refNums = await buildUniqueEnquiryRef(true);
+    const monthlySequence = refNums.monthlySequence;
+    const enquiryNumber = refNums.enquiryNumber;
+    const quotationNumber = refNums.quotationNumber;
 
-    // Lookup customer user if exists
+    // Lookup or auto-create customer user in Customer Directory (Discount Management)
     let customerId = null;
+    let customerDoc = null;
     if (email) {
-      const existingUser = await User.findOne({ email: email.toLowerCase() });
-      if (existingUser) customerId = existingUser._id;
+      customerDoc = await ensureCustomerInDirectory({
+        name,
+        email,
+        phone,
+        companyName,
+        gstin,
+        deliveryLocation,
+      });
+      if (customerDoc) customerId = customerDoc._id;
     }
 
     const formattedItems = (items || []).map((it) => {
       const qty = Number(it.quantity) || 1;
-      const mrp = Number(it.mrp) || 0;
-      const disc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
-      const rate = it.rate !== undefined ? Number(it.rate) : Math.round(mrp * (1 - disc / 100));
-      const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
+      const mrp = roundInvoiceAmount(Number(it.mrp) || 0);
+      const rawDisc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
+      const disc = customerDoc && it.discountPercentage === undefined
+        ? resolveCustomerCategoryDiscount(customerDoc, it.brand || it.category || '', rawDisc)
+        : rawDisc;
+      const rate = it.rate !== undefined ? roundInvoiceAmount(it.rate) : roundInvoiceAmount(mrp * (1 - disc / 100));
+      const amount = it.amount !== undefined ? roundInvoiceAmount(it.amount) : roundInvoiceAmount(rate * qty);
       return {
         category: it.category || 'Industrial Bearings',
         brand: it.brand || '',
@@ -655,13 +792,20 @@ export const adminCreateQuotation = async (req, res, next) => {
       subject: `Admin Generated Quotation: ${quotationNumber}`,
       message: `Quotation created manually by sales administration.\nNotes: ${notes}`,
       enquiryType: 'rfq',
+      enquiryNumber,
       quotationNumber,
+      quotationDate: new Date(),
+      hasQuotation: true,
+      enquiryDeleted: false,
+      quotationDeleted: false,
+      invoiceDeleted: false,
       monthlySequence,
       customer: customerId,
+      customerType: customerDoc && customerDoc.isNewUser === false ? 'existing' : 'new',
       companyName: companyName || '',
       gstin: gstin || '',
       deliveryLocation: deliveryLocation || '',
-      brand: formattedItems[0]?.category || 'Industrial Supplies',
+      brand: formattedItems[0]?.brand || formattedItems[0]?.category || 'Industrial Supplies',
       partNumber: formattedItems.map((it) => it.partNumber).join(', '),
       quantity: formattedItems.reduce((acc, it) => acc + it.quantity, 0) || 1,
       targetPrice: totalAmount,
@@ -679,9 +823,43 @@ export const adminCreateQuotation = async (req, res, next) => {
       approvedAt: status === 'approved' ? new Date() : null,
     });
 
+    let emailSent = false;
+    if (req.body.sendEmail && email && String(email).includes('@')) {
+      try {
+        const pdfBuffer = await generateQuotationPdf(quotation, { mode: 'quotation' });
+        const emailResult = await sendEmail({
+          to: String(email).trim().toLowerCase(),
+          subject: `Official Quotation ${quotationNumber} - Balumuni and Associates`,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; border: 1px solid #CBD5E1; border-radius: 12px; overflow: hidden;">
+              <div style="background: #1E3A8A; color: #FFFFFF; padding: 18px 22px;">
+                <h2 style="margin: 0;">BALUMUNI AND ASSOCIATES</h2>
+                <p style="margin: 4px 0 0; font-size: 12px; color: #FCD34D;">Official Quotation ${quotationNumber}</p>
+              </div>
+              <div style="padding: 20px; font-size: 13px; color: #0F172A;">
+                <p>Dear <strong>${quotation.name}</strong>,</p>
+                <p>Please find attached your official quotation <strong>${quotationNumber}</strong> (Enquiry: ${enquiryNumber}).</p>
+                <p><strong>Total Amount (incl. GST):</strong> ₹${totalAmount.toLocaleString('en-IN')}</p>
+                <p>Best regards,<br>Balumuni &amp; Associates</p>
+              </div>
+            </div>
+          `,
+          attachments: pdfBuffer
+            ? [{ filename: `Quotation_${quotationNumber}.pdf`, content: pdfBuffer, contentType: 'application/pdf' }]
+            : [],
+        });
+        emailSent = Boolean(emailResult?.success);
+      } catch (mailErr) {
+        console.warn('[Manual Quotation Email Warning]', mailErr.message);
+      }
+    }
+
     res.status(201).json({
       success: true,
-      message: `Quotation ENQ No: ${quotationNumber} created successfully.`,
+      emailSent,
+      message: emailSent
+        ? `Quotation ${quotationNumber} created and emailed to ${email}.`
+        : `Quotation ${quotationNumber} created successfully.`,
       data: quotation,
     });
   } catch (error) {
@@ -763,14 +941,9 @@ export const adminCreateManualInvoice = async (req, res, next) => {
     const taxAmount = roundInvoiceAmount(((subtotal + roundedDelivery) * parsedTaxRate) / 100);
     const totalAmount = roundInvoiceAmount(subtotal + roundedDelivery + taxAmount);
     const now = new Date();
-    const month = now.getMonth() + 1;
-    const year = String(now.getFullYear()).slice(-2);
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthlySequence = (await ContactEnquiry.countDocuments({
-      enquiryType: { $in: ['rfq', 'bulk_order'] },
-      createdAt: { $gte: startOfMonth },
-    })) + 1;
-    const invoiceNumber = `INV-MAN-${now.getFullYear()}${String(month).padStart(2, '0')}-${String(monthlySequence).padStart(4, '0')}`;
+    const invRef = await generateUniqueInvoiceNumber(now);
+    const monthlySequence = invRef.seq;
+    const invoiceNumber = invRef.number;
     const existingUser = await User.findOne({ email: normalizedEmail });
 
     const invoice = await ContactEnquiry.create({
@@ -780,9 +953,14 @@ export const adminCreateManualInvoice = async (req, res, next) => {
       subject: `Manual Tax Invoice ${invoiceNumber}`,
       message: String(notes || 'Invoice created manually by an administrator.'),
       enquiryType: 'rfq',
-      quotationNumber: `MAN-${monthlySequence}-${month}-${year}`,
+      quotationNumber: '',
+      hasQuotation: false,
+      enquiryDeleted: true,
+      quotationDeleted: true,
+      invoiceDeleted: false,
       monthlySequence,
       customer: existingUser?._id || null,
+      customerType: existingUser && existingUser.isNewUser === false ? 'existing' : 'new',
       companyName: String(companyName || '').trim(),
       gstin: String(gstin || '').trim(),
       deliveryLocation: String(deliveryLocation || '').trim(),
@@ -985,7 +1163,7 @@ export const generateInvoiceFromQuotation = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Quotation not found' });
     }
 
-    if (enquiry.invoiceGenerated && enquiry.invoiceNumber) {
+    if (enquiry.invoiceGenerated && enquiry.invoiceNumber && !enquiry.invoiceDeleted) {
       return res.json({
         success: true,
         alreadyGenerated: true,
@@ -994,13 +1172,8 @@ export const generateInvoiceFromQuotation = async (req, res, next) => {
       });
     }
 
-    const sourceEnqNo = (enquiry.enquiryNumber || enquiry.quotationNumber || '1').trim();
-    const cleanNum = sourceEnqNo.replace(/\//g, '-');
-    let invoiceNumber = `INV-${cleanNum}`;
-    let dupSuffix = 1;
-    while (await ContactEnquiry.exists({ _id: { $ne: enquiry._id }, invoiceNumber })) {
-      invoiceNumber = `INV-${cleanNum}-${dupSuffix++}`;
-    }
+    const invRef = await generateUniqueInvoiceNumber(new Date());
+    const invoiceNumber = invRef.number;
 
     // Round totals consistently using floor/ceil rule before finalizing invoice
     if (Array.isArray(enquiry.items) && enquiry.items.length > 0) {
@@ -1021,6 +1194,7 @@ export const generateInvoiceFromQuotation = async (req, res, next) => {
     enquiry.approvedPrice = enquiry.totalAmount;
 
     enquiry.invoiceGenerated = true;
+    enquiry.invoiceDeleted = false;
     enquiry.invoiceNumber = invoiceNumber;
     if (!enquiry.invoiceDate) {
       enquiry.invoiceDate = new Date();
@@ -1131,20 +1305,24 @@ export const getQuotationStats = async (req, res, next) => {
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
     const [totalQuotations, thisMonthTotal, approvedCount, pendingCount, invoiceGeneratedCount] = await Promise.all([
-      ContactEnquiry.countDocuments({ enquiryType: { $in: ['rfq', 'bulk_order'] } }),
+      ContactEnquiry.countDocuments({ quotationDeleted: { $ne: true }, enquiryType: { $in: ['rfq', 'bulk_order'] } }),
       ContactEnquiry.countDocuments({
+        quotationDeleted: { $ne: true },
         enquiryType: { $in: ['rfq', 'bulk_order'] },
         createdAt: { $gte: startOfMonth },
       }),
       ContactEnquiry.countDocuments({
+        quotationDeleted: { $ne: true },
         enquiryType: { $in: ['rfq', 'bulk_order'] },
         status: 'approved',
       }),
       ContactEnquiry.countDocuments({
+        quotationDeleted: { $ne: true },
         enquiryType: { $in: ['rfq', 'bulk_order'] },
         status: 'new',
       }),
       ContactEnquiry.countDocuments({
+        invoiceDeleted: { $ne: true },
         enquiryType: { $in: ['rfq', 'bulk_order'] },
         invoiceGenerated: true,
       }),
