@@ -25,6 +25,7 @@ import {
   ArrowRight,
   TrendingDown,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { adminService } from '../../services/adminService';
 import api from '../../services/api';
 import { Button } from '../../components/common/Button';
@@ -139,7 +140,7 @@ export const AdminCustomersPage = () => {
       const res = await adminService.getAllCustomers({
         search: search.trim() || undefined,
         customerFilter: overrideFilter !== 'all' ? overrideFilter : undefined,
-        limit: 200,
+        limit: 500,
       });
       if (res.success) {
         setCustomers(res.data || []);
@@ -479,6 +480,7 @@ export const AdminCustomersPage = () => {
                     <th className="py-3.5 px-4">Address</th>
                     <th className="py-3.5 px-4">Delivery Address</th>
                     <th className="py-3.5 px-4">Transport</th>
+                    <th className="py-3.5 px-4">Quotations</th>
                     <th className="py-3.5 px-4 text-center">Discount %</th>
                     <th className="py-3.5 px-4 text-right">Actions</th>
                   </tr>
@@ -524,7 +526,7 @@ export const AdminCustomersPage = () => {
                               </div>
                               <p className="text-[11px] text-secondaryText">
                                 {c.companyName ? `${c.companyName} • ` : ''}
-                                {c.email ? (
+                                {c.email && !String(c.email).toLowerCase().endsWith('@balumuni-client.com') ? (
                                   <a
                                     href={`mailto:${c.email}`}
                                     className="text-primary hover:underline font-medium"
@@ -532,6 +534,8 @@ export const AdminCustomersPage = () => {
                                   >
                                     {c.email}
                                   </a>
+                                ) : c.email ? (
+                                  <span className="italic text-slate-400">Phone-only customer</span>
                                 ) : null}
                               </p>
                               {c.phone && <p className="text-[10px] font-mono text-slate-500">{c.phone}</p>}
@@ -559,7 +563,46 @@ export const AdminCustomersPage = () => {
                           <div>{c.transportDetails || '—'}</div>
                         </td>
 
-                        {/* 6. Discount % Column */}
+                        {/* 6. Quotations Summary */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {c.quotationCount > 0 && c.latestQuotation ? (
+                            <button
+                              type="button"
+                              onClick={() => handleViewCustomerDirectory(c)}
+                              className="text-left group cursor-pointer space-y-0.5"
+                              title="Click to inspect all quotations for this customer"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-primary border border-blue-200 font-mono text-[10px] font-black group-hover:bg-primary group-hover:text-white transition-colors">
+                                  {c.latestQuotation.quotationNumber}
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-500">
+                                  ({c.quotationCount})
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1.5 text-[11px]">
+                                <span className="font-mono font-bold text-navy">
+                                  {formatCurrency(c.latestQuotation.totalAmount || 0)}
+                                </span>
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase ${
+                                    c.latestQuotation.status === 'approved'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : c.latestQuotation.status === 'rejected'
+                                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                  }`}
+                                >
+                                  {c.latestQuotation.status || 'new'}
+                                </span>
+                              </div>
+                            </button>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">—</span>
+                          )}
+                        </td>
+
+                        {/* 7. Discount % Column */}
                         <td className="py-3.5 px-4 text-center">
                           <div className="flex flex-col items-center gap-1">
                             <span
@@ -803,13 +846,15 @@ export const AdminCustomersPage = () => {
                   </h3>
                   <p className="text-slate-600 font-medium">
                     {selectedCustomerDetail.user?.companyName ? `${selectedCustomerDetail.user.companyName} • ` : ''}
-                    {selectedCustomerDetail.user?.email ? (
+                    {selectedCustomerDetail.user?.email && !String(selectedCustomerDetail.user.email).toLowerCase().endsWith('@balumuni-client.com') ? (
                       <a
                         href={`mailto:${selectedCustomerDetail.user.email}`}
                         className="text-primary hover:underline font-semibold"
                       >
                         {selectedCustomerDetail.user.email}
                       </a>
+                    ) : selectedCustomerDetail.user?.email ? (
+                      <span className="italic text-slate-400">Phone-only customer</span>
                     ) : null}
                   </p>
                   <p className="text-primary font-mono font-bold mt-0.5">
@@ -899,6 +944,71 @@ export const AdminCustomersPage = () => {
               >
                 Configure Pricing Rates
               </button>
+            </div>
+
+            {/* Quotation History */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-navy uppercase tracking-wider text-xs flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-4 h-4 text-primary" />
+                  <span>Quotation History ({selectedCustomerDetail.quotations?.length || 0})</span>
+                </span>
+                {selectedCustomerDetail.quotations?.length > 0 && (
+                  <Link
+                    to="/admin/quotations"
+                    onClick={() => setIsDetailModalOpen(false)}
+                    className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Manage in Quotations</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                )}
+              </div>
+              {selectedCustomerDetail.quotations?.length > 0 ? (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {selectedCustomerDetail.quotations.map((q) => (
+                    <div
+                      key={q._id}
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-blue-50/40 border border-blue-200/80"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-black text-primary">
+                            {q.quotationNumber || q.enquiryNumber || 'QUO'}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[9px] font-black uppercase border ${
+                              q.status === 'approved'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : q.status === 'rejected'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}
+                          >
+                            {q.status || 'new'}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {formatDate(q.quotationDate || q.createdAt)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-darkText font-semibold truncate mt-0.5">
+                          {q.partNumber || q.subject || `${q.items?.length || 0} Item(s)`}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-mono font-black text-navy">
+                          {formatCurrency(q.totalAmount || q.approvedPrice || q.targetPrice || 0)}
+                        </p>
+                        <p className="text-[10px] text-slate-500">
+                          {Array.isArray(q.items) && q.items.length > 0 ? `${q.items.length} item(s)` : `${q.quantity || 1} qty`}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-slate-400 italic py-2">No quotations generated yet.</p>
+              )}
             </div>
 
             {/* Order History */}

@@ -11,6 +11,7 @@ import { generateQuotationPdf } from '../services/quotationPdfService.js';
 import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
 import { roundInvoiceAmount } from '../utils/numberUtils.js';
 import { resolveCustomerCategoryDiscount } from '../services/pricingService.js';
+import { ensureCustomerInDirectory } from '../services/customerDirectoryService.js';
 
 const generateUniqueQuotationNumber = async (date = new Date()) => {
   const { seq, number, month, year } = await getNextMonthlyNumber('QUO', date, async (candidate) =>
@@ -24,45 +25,6 @@ const generateUniqueInvoiceNumber = async (date = new Date()) => {
     Boolean(await ContactEnquiry.exists({ invoiceNumber: candidate }))
   );
   return { seq, number, month, year };
-};
-
-const ensureCustomerInDirectory = async ({
-  name,
-  email,
-  phone = '',
-  companyName = '',
-  gstin = '',
-  deliveryLocation = '',
-}) => {
-  const normalizedEmail = String(email || '').trim().toLowerCase();
-  if (!normalizedEmail || !normalizedEmail.includes('@')) return null;
-  if (normalizedEmail.endsWith('@balumuni-client.com') || normalizedEmail === 'sales@balumuni.com') return null;
-
-  let existing = await User.findOne({ email: normalizedEmail });
-  if (existing) return existing;
-
-  try {
-    existing = await User.create({
-      name: String(name || 'Customer').trim().slice(0, 100),
-      email: normalizedEmail,
-      password: crypto.randomBytes(16).toString('hex'),
-      phone: String(phone || '').trim(),
-      role: ROLES.CUSTOMER,
-      companyName: String(companyName || '').trim(),
-      gstin: String(gstin || '').trim().toUpperCase(),
-      deliveryAddress: String(deliveryLocation || '').trim(),
-      isNewUser: true,
-      pricingTier: 'new_user',
-      isActive: true,
-    });
-    return existing;
-  } catch (err) {
-    if (err.code === 11000) {
-      return User.findOne({ email: normalizedEmail });
-    }
-    console.warn('[Auto Customer Directory Sync Warning]', err.message);
-    return null;
-  }
 };
 
 const buildUniqueEnquiryRef = async (includeQuotation = true) => {
@@ -117,21 +79,36 @@ export const submitEnquiry = async (req, res, next) => {
     const monthlySequence = refNums.monthlySequence;
     const quotationNumber = isRfq ? refNums.quotationNumber : '';
 
-    // Try finding customer account by token or email, and auto-create Customer Directory record if missing
-    let customerId = req.user ? req.user._id : null;
+    // Always ensure the submitted customer exists in Customer Directory (even when submitted by a logged-in admin or phone-only)
+    const normalizedSubmittedEmail = String(email || '').trim().toLowerCase();
+    let customerId = null;
     let userDoc = null;
-    if (customerId) {
-      userDoc = await User.findById(customerId).select('isNewUser pricingTier isNonDiscount customDiscountPercentage categoryDiscounts');
-    } else if (email) {
+
+    if (req.user && req.user.role === ROLES.CUSTOMER && (!normalizedSubmittedEmail || req.user.email?.toLowerCase() === normalizedSubmittedEmail)) {
+      userDoc = await User.findById(req.user._id);
+      if (userDoc) {
+        customerId = userDoc._id;
+        let updated = false;
+        if (!userDoc.phone && phone) { userDoc.phone = String(phone).trim(); updated = true; }
+        if (!userDoc.companyName && companyName) { userDoc.companyName = String(companyName).trim(); updated = true; }
+        if (!userDoc.gstin && gstin) { userDoc.gstin = String(gstin).trim().toUpperCase(); updated = true; }
+        if (!userDoc.deliveryAddress && deliveryLocation) { userDoc.deliveryAddress = String(deliveryLocation).trim(); updated = true; }
+        if (updated) await userDoc.save();
+      }
+    } else {
       userDoc = await ensureCustomerInDirectory({
         name,
-        email,
+        email: normalizedSubmittedEmail,
         phone,
         companyName,
         gstin,
         deliveryLocation,
       });
-      if (userDoc) customerId = userDoc._id;
+      if (userDoc && userDoc.role === ROLES.CUSTOMER) {
+        customerId = userDoc._id;
+      } else if (req.user && req.user.role === ROLES.CUSTOMER) {
+        customerId = req.user._id;
+      }
     }
 
     // Determine New vs Existing customer (synced with Discount Management)
@@ -739,19 +716,18 @@ export const adminCreateQuotation = async (req, res, next) => {
     const enquiryNumber = refNums.enquiryNumber;
     const quotationNumber = refNums.quotationNumber;
 
-    // Lookup or auto-create customer user in Customer Directory (Discount Management)
+    // Lookup or auto-create customer user in Customer Directory (handles BOTH email & phone-only quotations)
     let customerId = null;
-    let customerDoc = null;
-    if (email) {
-      customerDoc = await ensureCustomerInDirectory({
-        name,
-        email,
-        phone,
-        companyName,
-        gstin,
-        deliveryLocation,
-      });
-      if (customerDoc) customerId = customerDoc._id;
+    let customerDoc = await ensureCustomerInDirectory({
+      name,
+      email,
+      phone,
+      companyName,
+      gstin,
+      deliveryLocation,
+    });
+    if (customerDoc && customerDoc.role === ROLES.CUSTOMER) {
+      customerId = customerDoc._id;
     }
 
     const formattedItems = (items || []).map((it) => {
@@ -1139,6 +1115,23 @@ export const updateQuotation = async (req, res, next) => {
 
     if (approvedPrice !== undefined && !Array.isArray(items)) {
       enquiry.approvedPrice = Number(approvedPrice);
+    }
+
+    // Keep Customer Directory synced whenever a quotation is updated
+    if (enquiry.hasQuotation || enquiry.quotationNumber || ['rfq', 'bulk_order'].includes(enquiry.enquiryType)) {
+      const syncedUser = await ensureCustomerInDirectory({
+        name: enquiry.name,
+        email: enquiry.email,
+        phone: enquiry.phone,
+        companyName: enquiry.companyName,
+        gstin: enquiry.gstin,
+        deliveryLocation: enquiry.deliveryLocation,
+        transportDetails: enquiry.transportDetails,
+      });
+      if (syncedUser && syncedUser.role === ROLES.CUSTOMER) {
+        enquiry.customer = syncedUser._id;
+        enquiry.customerType = syncedUser.isNewUser === false ? 'existing' : 'new';
+      }
     }
 
     await enquiry.save();

@@ -3,6 +3,11 @@ import { Booking } from '../models/Booking.js';
 import { Payment } from '../models/Payment.js';
 import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { ROLES } from '../config/constants.js';
+import {
+  QUOTATION_FILTER,
+  syncMissingQuotationCustomers,
+  buildQuotationSummaryMap,
+} from '../services/customerDirectoryService.js';
 
 const normalizeCategoryDiscounts = (raw) => {
   if (!Array.isArray(raw)) return [];
@@ -31,6 +36,14 @@ const syncCustomerTypeAcrossEnquiries = async (user) => {
 export const getAllCustomers = async (req, res, next) => {
   try {
     const { search, isActive, customerFilter, page = 1, limit = 10 } = req.query;
+
+    // Automatically ensure every user who generated a quotation appears in the directory
+    try {
+      await syncMissingQuotationCustomers();
+    } catch (syncErr) {
+      console.warn('[Customer Directory Auto-Sync Notice]', syncErr.message);
+    }
+
     const query = { role: ROLES.CUSTOMER };
 
     if (isActive !== undefined) {
@@ -66,12 +79,34 @@ export const getAllCustomers = async (req, res, next) => {
 
     const pageNum = parseInt(page, 10) || 1;
     const limitNum = parseInt(limit, 10) || 10;
-    const skip = (pageNum - 1) * limitNum;
 
-    const [users, total] = await Promise.all([
-      User.find(query).sort({ createdAt: -1 }).skip(skip).limit(limitNum),
-      User.countDocuments(query),
-    ]);
+    // Fetch all matching customers so we can hydrate quotation activity and sort by most recent quotation/signup
+    const allUsers = await User.find(query).lean();
+    const quotationSummaryMap = await buildQuotationSummaryMap(allUsers);
+
+    const enrichedUsers = allUsers
+      .map((u) => {
+        const qInfo = quotationSummaryMap.get(String(u._id)) || {
+          quotationCount: 0,
+          totalQuotedAmount: 0,
+          latestQuotation: null,
+          latestQuotationAt: null,
+        };
+        const userTs = u.createdAt ? new Date(u.createdAt).getTime() : 0;
+        const quoteTs = qInfo.latestQuotationAt ? new Date(qInfo.latestQuotationAt).getTime() : 0;
+        return {
+          ...u,
+          quotationCount: qInfo.quotationCount,
+          totalQuotedAmount: qInfo.totalQuotedAmount,
+          latestQuotation: qInfo.latestQuotation,
+          latestActivityAt: Math.max(userTs, quoteTs),
+        };
+      })
+      .sort((a, b) => b.latestActivityAt - a.latestActivityAt);
+
+    const total = enrichedUsers.length;
+    const skip = (pageNum - 1) * limitNum;
+    const users = enrichedUsers.slice(skip, skip + limitNum);
 
     res.json({
       success: true,
@@ -93,9 +128,27 @@ export const getCustomerDetails = async (req, res, next) => {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
-    const [bookings, payments] = await Promise.all([
+    const quoteMatchOr = [{ customer: user._id }];
+    if (user.email) quoteMatchOr.push({ email: String(user.email).trim().toLowerCase() });
+    if (
+      user.email &&
+      String(user.email).toLowerCase().endsWith('@balumuni-client.com') &&
+      user.phone &&
+      String(user.phone).trim().length >= 6
+    ) {
+      quoteMatchOr.push({ phone: String(user.phone).trim(), name: user.name });
+    }
+
+    const [bookings, payments, quotations] = await Promise.all([
       Booking.find({ customer: user._id }).sort({ createdAt: -1 }).limit(20),
       Payment.find({ customer: user._id }).sort({ createdAt: -1 }).limit(20),
+      ContactEnquiry.find({
+        ...QUOTATION_FILTER,
+        $and: [{ $or: quoteMatchOr }],
+      })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
     ]);
 
     res.json({
@@ -104,6 +157,7 @@ export const getCustomerDetails = async (req, res, next) => {
         user,
         bookings,
         payments,
+        quotations,
       },
     });
   } catch (error) {
