@@ -19,6 +19,10 @@ const advertisementSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    images: {
+      type: [String],
+      default: [],
+    },
     linkUrl: {
       type: String,
       default: '/services',

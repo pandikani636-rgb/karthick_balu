@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import PDFDocument from 'pdfkit';
 import { detectProductBrand, getProductImageUrl } from '../utils/productImages.js';
+import { roundInvoiceAmount } from '../utils/numberUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,7 +14,7 @@ const mm = (val) => val * MM;
 const safeText = (value) => String(value ?? '').replace(/[^\x20-\x7E]/g, ' ').trim();
 const toAmount = (value) => {
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount : 0;
+  return Number.isFinite(amount) ? roundInvoiceAmount(amount) : 0;
 };
 
 const formatDateDots = (rawDate) => {
@@ -974,7 +975,7 @@ export const generateQuotationPdf = async (doc, options = {}) => {
     // Right: Signatory & Bank Details
     const bankRows = [
       ['Bank Name:', 'Federal bank'],
-      ['Name:', 'Balumuni And'],
+      ['Name:', 'Balumuni And Associates'],
       ['A/C No.:', '25570200001934'],
       ['IFS Code:', 'FDRL0002557'],
       ['Branch:', 'Srivilliputhur'],

@@ -233,7 +233,7 @@ const siteSettingSchema = new mongoose.Schema(
         { label: 'Travel Desk (Train/Flight)', url: '/ticket-booking', isHighlighted: true, iconType: 'travel' },
         { label: 'Labour Insurance', url: '/labour-insurance', isHighlighted: true, iconType: 'insurance' },
         { label: 'MRP Price List & Discounts', url: '/mrp-pricing', isHighlighted: true, iconType: 'default' },
-        { label: 'Request RFQ', url: '/rfq', isHighlighted: true, iconType: 'default' },
+        { label: 'Quotation', url: '/rfq', isHighlighted: true, iconType: 'default' },
         { label: 'About Our Mission', url: '/about', isHighlighted: false, iconType: 'default' },
         { label: 'Contact & Support', url: '/contact', isHighlighted: false, iconType: 'default' },
       ],

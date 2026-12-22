@@ -12,6 +12,10 @@ import {
   deletePurchaseInvoice,
   recordPurchasePayment,
   getPurchaseReports,
+  getPurchaseCustomers,
+  createPurchaseCustomer,
+  updatePurchaseCustomer,
+  deletePurchaseCustomer,
 } from '../controllers/purchaseController.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
@@ -20,6 +24,15 @@ const router = express.Router();
 
 // Protect all purchase management routes for admin & staff
 router.use(authenticate, authorize(ROLES.ADMIN, ROLES.STAFF));
+
+// Purchase Customers (Customer Details Management for Purchases)
+router.route('/customers')
+  .get(getPurchaseCustomers)
+  .post(createPurchaseCustomer);
+
+router.route('/customers/:id')
+  .put(updatePurchaseCustomer)
+  .delete(deletePurchaseCustomer);
 
 // Supplier Routes
 router.route('/suppliers')

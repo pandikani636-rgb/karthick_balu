@@ -7,6 +7,30 @@ import {
 } from '../services/emailService.js';
 import { generateQuotationPdf } from '../services/quotationPdfService.js';
 import { ENQUIRY_STATUS, ROLES } from '../config/constants.js';
+import { roundInvoiceAmount } from '../utils/numberUtils.js';
+
+const buildUniqueEnquiryRef = async () => {
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const year = String(now.getFullYear()).slice(-2);
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const countThisMonth = await ContactEnquiry.countDocuments({
+    createdAt: { $gte: startOfMonth },
+  });
+  let seq = countThisMonth + 1;
+  let candidateEnq = `${seq}/${month}/${year}`;
+  while (await ContactEnquiry.exists({ enquiryNumber: candidateEnq })) {
+    seq += 1;
+    candidateEnq = `${seq}/${month}/${year}`;
+  }
+  return {
+    monthlySequence: seq,
+    month,
+    year,
+    enquiryNumber: candidateEnq,
+    quotationNumber: `QT-${seq}-${month}-${year}`,
+  };
+};
 
 export const submitEnquiry = async (req, res, next) => {
   try {
@@ -31,21 +55,10 @@ export const submitEnquiry = async (req, res, next) => {
     }
 
     const isRfq = enquiryType === 'rfq' || enquiryType === 'bulk_order';
-    let quotationNumber = '';
-    let monthlySequence = 1;
-    if (isRfq) {
-      const now = new Date();
-      const month = now.getMonth() + 1;
-      const year = String(now.getFullYear()).slice(-2);
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      const countThisMonth = await ContactEnquiry.countDocuments({
-        enquiryType: { $in: ['rfq', 'bulk_order'] },
-        createdAt: { $gte: startOfMonth },
-      });
-      monthlySequence = countThisMonth + 1;
-      // Sequential format: QT-[Sequential Number]-[Month]-[Year] (e.g. QT-22-11-26)
-      quotationNumber = `QT-${monthlySequence}-${month}-${year}`;
-    }
+    const refNums = await buildUniqueEnquiryRef();
+    const enquiryNumber = refNums.enquiryNumber;
+    const monthlySequence = refNums.monthlySequence;
+    const quotationNumber = isRfq ? refNums.quotationNumber : '';
 
     // Try finding customer account by token or email
     let customerId = req.user ? req.user._id : null;
@@ -54,15 +67,27 @@ export const submitEnquiry = async (req, res, next) => {
       if (existingUser) customerId = existingUser._id;
     }
 
-    // Items array & pricing calculations
+    // Determine New vs Existing customer
+    let customerType = req.body.customerType;
+    if (!['new', 'existing'].includes(customerType)) {
+      if (customerId) {
+        const userDoc = await User.findById(customerId).select('isNewUser pricingTier');
+        customerType = userDoc && userDoc.isNewUser === false ? 'existing' : 'existing';
+      } else {
+        const priorEnquiry = await ContactEnquiry.exists({ email: email.toLowerCase() });
+        customerType = priorEnquiry ? 'existing' : 'new';
+      }
+    }
+
+    // Items array & pricing calculations (using floor/ceil integer rounding)
     let quotationItems = [];
     if (Array.isArray(req.body.items) && req.body.items.length > 0) {
       quotationItems = req.body.items.map((it) => {
         const qty = Number(it.quantity) || 1;
-        const mrp = Number(it.mrp) || Number(it.unitPrice) || 0;
+        const mrp = roundInvoiceAmount(Number(it.mrp) || Number(it.unitPrice) || 0);
         const disc = it.discountPercentage !== undefined ? Number(it.discountPercentage) : 48;
-        const rate = it.rate !== undefined ? Number(it.rate) : Math.round(mrp * (1 - disc / 100));
-        const amount = it.amount !== undefined ? Number(it.amount) : Math.round(rate * qty);
+        const rate = it.rate !== undefined ? roundInvoiceAmount(it.rate) : roundInvoiceAmount(mrp * (1 - disc / 100));
+        const amount = it.amount !== undefined ? roundInvoiceAmount(it.amount) : roundInvoiceAmount(rate * qty);
         return {
           category: it.category || brand || '',
           brand: it.brand || brand || '',
@@ -81,6 +106,7 @@ export const submitEnquiry = async (req, res, next) => {
     } else if (partNumber) {
       const qty = quantity ? Number(quantity) : 1;
       const target = targetPrice ? Number(targetPrice) : 0;
+      const rate = target > 0 ? roundInvoiceAmount(target * 0.52) : 520;
       quotationItems = [
         {
           category: brand || 'Industrial Spares',
@@ -91,19 +117,21 @@ export const submitEnquiry = async (req, res, next) => {
           description: `${brand ? brand + ' - ' : ''}${partNumber}`,
           hsn: '8482',
           quantity: qty,
-          mrp: target > 0 ? target : 1000,
+          mrp: target > 0 ? roundInvoiceAmount(target) : 1000,
           discountPercentage: 48,
-          rate: target > 0 ? Math.round(target * 0.52) : 520,
-          amount: target > 0 ? Math.round(target * 0.52) * qty : 520 * qty,
+          rate,
+          amount: roundInvoiceAmount(rate * qty),
         },
       ];
     }
 
-    const subtotal = quotationItems.reduce((acc, it) => acc + (it.amount || 0), 0) || (targetPrice ? Number(targetPrice) : 0);
-    const deliveryCharge = Number(req.body.deliveryCharge) || 0;
+    const subtotal = roundInvoiceAmount(
+      quotationItems.reduce((acc, it) => acc + (it.amount || 0), 0) || (targetPrice ? Number(targetPrice) : 0)
+    );
+    const deliveryCharge = roundInvoiceAmount(Number(req.body.deliveryCharge) || 0);
     const taxRate = Number(req.body.taxRate) || 18;
-    const taxAmount = Math.round(((subtotal + deliveryCharge) * (taxRate / 100)) * 100) / 100;
-    const totalAmount = Math.round((subtotal + deliveryCharge + taxAmount) * 100) / 100;
+    const taxAmount = roundInvoiceAmount((subtotal + deliveryCharge) * (taxRate / 100));
+    const totalAmount = roundInvoiceAmount(subtotal + deliveryCharge + taxAmount);
 
     // Attach any customer images passed in request
     const customerImages = Array.isArray(req.body.customerImages) ? req.body.customerImages : [];
@@ -115,17 +143,19 @@ export const submitEnquiry = async (req, res, next) => {
       subject,
       message,
       enquiryType,
+      enquiryNumber,
       quotationNumber,
       monthlySequence,
       customer: customerId,
+      customerType,
       companyName: companyName || '',
       gstin: gstin || '',
       deliveryLocation: deliveryLocation || '',
       brand: brand || '',
       partNumber: partNumber || (quotationItems[0]?.partNumber || ''),
       quantity: quantity ? Number(quantity) : (quotationItems.reduce((acc, it) => acc + it.quantity, 0) || 1),
-      targetPrice: targetPrice ? Number(targetPrice) : subtotal,
-      approvedPrice: targetPrice ? Number(targetPrice) : subtotal,
+      targetPrice: roundInvoiceAmount(targetPrice ? Number(targetPrice) : subtotal),
+      approvedPrice: roundInvoiceAmount(targetPrice ? Number(targetPrice) : subtotal),
       items: quotationItems,
       subtotal,
       deliveryCharge,
@@ -206,12 +236,28 @@ export const getEnquiries = async (req, res, next) => {
       query.invoiceGenerated = req.query.invoiceGenerated === 'true';
     }
 
+    if (req.query.customerType && ['new', 'existing'].includes(req.query.customerType)) {
+      query.customerType = req.query.customerType;
+    }
+
+    if (req.query.hasQuotation === 'true') {
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { enquiryType: { $in: ['rfq', 'bulk_order'] } },
+          { quotationNumber: { $exists: true, $ne: '' } },
+          { status: ENQUIRY_STATUS.APPROVED },
+        ],
+      });
+    }
+
     if (search) {
       query.$or = [
         { name: { $regex: search, $options: 'i' } },
         { email: { $regex: search, $options: 'i' } },
         { subject: { $regex: search, $options: 'i' } },
         { quotationNumber: { $regex: search, $options: 'i' } },
+        { enquiryNumber: { $regex: search, $options: 'i' } },
         { invoiceNumber: { $regex: search, $options: 'i' } },
         { partNumber: { $regex: search, $options: 'i' } },
         { companyName: { $regex: search, $options: 'i' } },
@@ -259,46 +305,84 @@ export const approveQuotation = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Quotation not found' });
     }
 
+    if (enquiry.status === ENQUIRY_STATUS.APPROVED && enquiry.quotationNumber && req.body.forceResend !== true) {
+      return res.json({
+        success: true,
+        alreadyApproved: true,
+        emailSent: false,
+        message: `Enquiry already approved with Quotation #${enquiry.quotationNumber}.`,
+        data: enquiry,
+      });
+    }
+
+    // Ensure unique linked enquiryNumber and quotationNumber upon approval
+    if (!enquiry.enquiryNumber || !enquiry.quotationNumber) {
+      const refNums = await buildUniqueEnquiryRef();
+      if (!enquiry.enquiryNumber) enquiry.enquiryNumber = refNums.enquiryNumber;
+      if (!enquiry.monthlySequence) enquiry.monthlySequence = refNums.monthlySequence;
+      if (!enquiry.quotationNumber) {
+        const cleanEnq = String(enquiry.enquiryNumber).replace(/\//g, '-');
+        enquiry.quotationNumber = `QT-${cleanEnq}`;
+      }
+    }
+
+    if (!enquiry.quotationDate) {
+      enquiry.quotationDate = new Date();
+    }
+
+    // Ensure quotation is visible in Quotation Management
     enquiry.status = ENQUIRY_STATUS.APPROVED;
-    if (approvedPrice !== undefined) enquiry.approvedPrice = Number(approvedPrice) || 0;
+    if (approvedPrice !== undefined) enquiry.approvedPrice = roundInvoiceAmount(Number(approvedPrice) || 0);
     if (adminNotes) enquiry.internalNotes = adminNotes;
     if (replyMessage) enquiry.replyMessage = replyMessage;
-    enquiry.approvedAt = new Date();
-    const quotationPdf = ['rfq', 'bulk_order'].includes(enquiry.enquiryType)
-      ? await generateQuotationPdf(enquiry, { mode: 'quotation' })
-      : null;
+    enquiry.approvedAt = enquiry.approvedAt || new Date();
+
+    // Ensure rounded totals
+    if (enquiry.totalAmount) enquiry.totalAmount = roundInvoiceAmount(enquiry.totalAmount);
+    if (enquiry.taxAmount) enquiry.taxAmount = roundInvoiceAmount(enquiry.taxAmount);
+    if (enquiry.subtotal) enquiry.subtotal = roundInvoiceAmount(enquiry.subtotal);
+
     await enquiry.save();
 
-    // 1. Send customer in-app notification: "Your quotation has been approved!"
+    let quotationPdf = null;
+    try {
+      quotationPdf = await generateQuotationPdf(enquiry, { mode: 'quotation' });
+    } catch (pdfErr) {
+      console.warn('[Quotation PDF Gen Warning]', pdfErr.message);
+    }
+
+    // 1. Send customer in-app notification
     if (enquiry.customer) {
       await createNotification({
         recipient: enquiry.customer,
-        title: 'Your quotation has been approved!',
-        message: `Your quotation ${enquiry.quotationNumber ? '#' + enquiry.quotationNumber : ''} for ${enquiry.partNumber || 'requested items'} has been approved at ₹${enquiry.approvedPrice || enquiry.targetPrice || 0}.`,
+        title: 'Your enquiry has been approved!',
+        message: `Enquiry #${enquiry.enquiryNumber} has been approved and Quotation #${enquiry.quotationNumber} has been generated.`,
         type: 'enquiry',
         link: '/customer/quotations',
       });
     }
 
-    // 2. Email customer
+    // 2. Email customer AFTER successful save with BOTH Enquiry Number & Quotation Number
+    const approvedDisplayAmt = roundInvoiceAmount(enquiry.totalAmount || enquiry.approvedPrice || enquiry.targetPrice || 0);
     const emailResult = await sendEmail({
       to: enquiry.email,
-      subject: `Your quotation has been approved! - ${enquiry.quotationNumber || enquiry.subject}`,
+      subject: `Enquiry Approved & Quotation Generated - ${enquiry.quotationNumber} (Enq: ${enquiry.enquiryNumber})`,
       html: `
-        <div style="font-family: Arial, sans-serif; padding: 20px; color: #111827;">
-          <h2 style="color: #16A34A;">Your quotation has been approved!</h2>
+        <div style="font-family: Arial, sans-serif; padding: 20px; color: #111827; max-width: 640px; margin: 0 auto; border: 1px solid #E2E8F0; border-radius: 12px;">
+          <h2 style="color: #16A34A; margin-top: 0;">Your Enquiry Has Been Approved!</h2>
           <p>Dear <strong>${enquiry.name}</strong>,</p>
-          <p>We are pleased to inform you that your quotation request has been officially approved by Balumuni & Associates.</p>
+          <p>We are pleased to inform you that your enquiry has been approved and your official quotation has been generated by Balumuni &amp; Associates.</p>
           <div style="background: #F8FAFC; border: 1px solid #E2E8F0; padding: 16px; border-radius: 8px; margin: 16px 0;">
-            <p><strong>Quotation #:</strong> ${enquiry.quotationNumber || 'N/A'}</p>
-            <p><strong>Part Numbers:</strong> ${enquiry.partNumber || 'N/A'}</p>
-            <p><strong>Quantity:</strong> ${enquiry.quantity} Units</p>
-            <p><strong>Approved Unit Rate:</strong> ₹${enquiry.approvedPrice || enquiry.targetPrice}</p>
-            ${replyMessage ? `<p><strong>Note:</strong> ${replyMessage}</p>` : ''}
+            <p style="margin: 6px 0;"><strong>Enquiry Number:</strong> ${enquiry.enquiryNumber || 'N/A'}</p>
+            <p style="margin: 6px 0;"><strong>Quotation Number:</strong> ${enquiry.quotationNumber || 'N/A'}</p>
+            <p style="margin: 6px 0;"><strong>Customer Type:</strong> ${enquiry.customerType === 'existing' ? 'Existing Customer' : 'New Customer'}</p>
+            <p style="margin: 6px 0;"><strong>Subject / Items:</strong> ${enquiry.partNumber || enquiry.subject || 'N/A'}</p>
+            <p style="margin: 6px 0;"><strong>Quotation Amount:</strong> ₹${approvedDisplayAmt.toLocaleString('en-IN')}</p>
+            ${replyMessage ? `<p style="margin: 6px 0;"><strong>Note:</strong> ${replyMessage}</p>` : ''}
           </div>
-          ${quotationPdf ? '<p>Your approved quotation PDF is attached to this email.</p>' : ''}
+          ${quotationPdf ? '<p>Your official quotation PDF is attached to this email.</p>' : ''}
           <p>உங்கள் நம்பிக்கையில் எங்கள் பயணம்!</p>
-          <p>Best regards,<br>Balumuni & Associates Sales Desk</p>
+          <p>Best regards,<br>Balumuni &amp; Associates Sales Desk</p>
         </div>
       `,
       attachments: quotationPdf
@@ -314,8 +398,8 @@ export const approveQuotation = async (req, res, next) => {
       success: true,
       emailSent: emailResult.success,
       message: emailResult.success
-        ? 'Quotation approved and PDF sent to customer'
-        : 'Quotation approved, but the customer email could not be sent',
+        ? `Enquiry #${enquiry.enquiryNumber} approved, Quotation #${enquiry.quotationNumber} generated and emailed to customer.`
+        : `Enquiry #${enquiry.enquiryNumber} approved and Quotation #${enquiry.quotationNumber} generated, but customer email could not be delivered.`,
       data: enquiry,
     });
   } catch (error) {
@@ -530,11 +614,11 @@ export const adminCreateQuotation = async (req, res, next) => {
       };
     });
 
-    const subtotal = formattedItems.reduce((acc, it) => acc + (it.amount || 0), 0);
-    const delCharge = Number(deliveryCharge) || 0;
+    const subtotal = roundInvoiceAmount(formattedItems.reduce((acc, it) => acc + (it.amount || 0), 0));
+    const delCharge = roundInvoiceAmount(Number(deliveryCharge) || 0);
     const taxRate = 18;
-    const taxAmount = Math.round(((subtotal + delCharge) * (taxRate / 100)) * 100) / 100;
-    const totalAmount = Math.round((subtotal + delCharge + taxAmount) * 100) / 100;
+    const taxAmount = roundInvoiceAmount((subtotal + delCharge) * (taxRate / 100));
+    const totalAmount = roundInvoiceAmount(subtotal + delCharge + taxAmount);
 
     const quotation = await ContactEnquiry.create({
       name,
@@ -646,9 +730,10 @@ export const adminCreateManualInvoice = async (req, res, next) => {
       };
     });
 
-    const subtotal = Math.round(formattedItems.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
-    const taxAmount = Math.round(((subtotal + deliveryAmount) * parsedTaxRate) / 100 * 100) / 100;
-    const totalAmount = Math.round((subtotal + deliveryAmount + taxAmount) * 100) / 100;
+    const subtotal = roundInvoiceAmount(formattedItems.reduce((sum, item) => sum + item.amount, 0));
+    const roundedDelivery = roundInvoiceAmount(deliveryAmount);
+    const taxAmount = roundInvoiceAmount(((subtotal + roundedDelivery) * parsedTaxRate) / 100);
+    const totalAmount = roundInvoiceAmount(subtotal + roundedDelivery + taxAmount);
     const now = new Date();
     const month = now.getMonth() + 1;
     const year = String(now.getFullYear()).slice(-2);
@@ -725,6 +810,13 @@ export const updateQuotation = async (req, res, next) => {
       billingAddress,
       billingPhone,
       billingGstin,
+      subject,
+      message,
+      enquiryType,
+      brand,
+      partNumber,
+      quantity,
+      targetPrice,
       quotationNumber,
       enquiryNumber,
       quotationDate,
@@ -751,6 +843,21 @@ export const updateQuotation = async (req, res, next) => {
     if (billingAddress !== undefined) enquiry.billingAddress = billingAddress;
     if (billingPhone !== undefined) enquiry.billingPhone = billingPhone;
     if (billingGstin !== undefined) enquiry.billingGstin = billingGstin;
+    if (subject !== undefined && String(subject).trim()) enquiry.subject = String(subject).trim();
+    if (message !== undefined && String(message).trim()) enquiry.message = String(message).trim();
+    if (enquiryType !== undefined && ['general', 'rfq', 'bulk_order', 'ticket_booking', 'travel_booking'].includes(enquiryType)) {
+      enquiry.enquiryType = enquiryType;
+    }
+    if (brand !== undefined) enquiry.brand = String(brand).trim();
+    if (partNumber !== undefined && !Array.isArray(items)) enquiry.partNumber = String(partNumber).trim();
+    if (quantity !== undefined && !Array.isArray(items)) {
+      const parsedQty = Number(quantity);
+      if (Number.isFinite(parsedQty) && parsedQty >= 0) enquiry.quantity = parsedQty;
+    }
+    if (targetPrice !== undefined && !Array.isArray(items)) {
+      const parsedTarget = Number(targetPrice);
+      if (Number.isFinite(parsedTarget) && parsedTarget >= 0) enquiry.targetPrice = parsedTarget;
+    }
     if (quotationNumber !== undefined) enquiry.quotationNumber = quotationNumber;
     if (enquiryNumber !== undefined) enquiry.enquiryNumber = enquiryNumber;
     if (quotationDate !== undefined) {
@@ -770,7 +877,7 @@ export const updateQuotation = async (req, res, next) => {
     if (internalNotes !== undefined) enquiry.internalNotes = internalNotes;
     if (replyMessage !== undefined) enquiry.replyMessage = replyMessage;
 
-    if (status) {
+    if (status && Object.values(ENQUIRY_STATUS).includes(status)) {
       enquiry.status = status;
       if (status === 'approved' && !enquiry.approvedAt) {
         enquiry.approvedAt = new Date();
@@ -800,11 +907,11 @@ export const updateQuotation = async (req, res, next) => {
         };
       });
 
-      const subtotal = enquiry.items.reduce((acc, it) => acc + (it.amount || 0), 0);
-      const delCharge = deliveryCharge !== undefined ? Number(deliveryCharge) : (enquiry.deliveryCharge || 0);
+      const subtotal = roundInvoiceAmount(enquiry.items.reduce((acc, it) => acc + (it.amount || 0), 0));
+      const delCharge = roundInvoiceAmount(deliveryCharge !== undefined ? Number(deliveryCharge) : (enquiry.deliveryCharge || 0));
       const tRate = taxRate !== undefined ? Number(taxRate) : (enquiry.taxRate || 18);
-      const taxAmount = Math.round(((subtotal + delCharge) * (tRate / 100)) * 100) / 100;
-      const totalAmount = Math.round((subtotal + delCharge + taxAmount) * 100) / 100;
+      const taxAmount = roundInvoiceAmount((subtotal + delCharge) * (tRate / 100));
+      const totalAmount = roundInvoiceAmount(subtotal + delCharge + taxAmount);
 
       enquiry.subtotal = subtotal;
       enquiry.deliveryCharge = delCharge;
@@ -815,13 +922,13 @@ export const updateQuotation = async (req, res, next) => {
       enquiry.partNumber = enquiry.items.map((i) => i.partNumber || i.name).filter(Boolean).join(', ');
       enquiry.quantity = enquiry.items.reduce((acc, it) => acc + it.quantity, 0) || 1;
     } else if (deliveryCharge !== undefined || taxRate !== undefined) {
-      const delCharge = deliveryCharge !== undefined ? Number(deliveryCharge) : (enquiry.deliveryCharge || 0);
+      const delCharge = roundInvoiceAmount(deliveryCharge !== undefined ? Number(deliveryCharge) : (enquiry.deliveryCharge || 0));
       const tRate = taxRate !== undefined ? Number(taxRate) : (enquiry.taxRate || 18);
-      const subtotal = enquiry.subtotal || 0;
+      const subtotal = roundInvoiceAmount(enquiry.subtotal || 0);
       enquiry.deliveryCharge = delCharge;
       enquiry.taxRate = tRate;
-      enquiry.taxAmount = Math.round(((subtotal + delCharge) * (tRate / 100)) * 100) / 100;
-      enquiry.totalAmount = Math.round((subtotal + delCharge + enquiry.taxAmount) * 100) / 100;
+      enquiry.taxAmount = roundInvoiceAmount((subtotal + delCharge) * (tRate / 100));
+      enquiry.totalAmount = roundInvoiceAmount(subtotal + delCharge + enquiry.taxAmount);
     }
 
     if (approvedPrice !== undefined && !Array.isArray(items)) {
@@ -850,20 +957,55 @@ export const generateInvoiceFromQuotation = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Quotation not found' });
     }
 
+    if (enquiry.invoiceGenerated && enquiry.invoiceNumber) {
+      return res.json({
+        success: true,
+        alreadyGenerated: true,
+        message: `Invoice #${enquiry.invoiceNumber} already exists for Quotation #${enquiry.quotationNumber || enquiry.enquiryNumber}.`,
+        data: enquiry,
+      });
+    }
+
     const sourceEnqNo = (enquiry.enquiryNumber || enquiry.quotationNumber || '1').trim();
     const cleanNum = sourceEnqNo.replace(/\//g, '-');
-    const invoiceNumber = enquiry.invoiceNumber || `INV-${cleanNum}`;
+    let invoiceNumber = `INV-${cleanNum}`;
+    let dupSuffix = 1;
+    while (await ContactEnquiry.exists({ _id: { $ne: enquiry._id }, invoiceNumber })) {
+      invoiceNumber = `INV-${cleanNum}-${dupSuffix++}`;
+    }
+
+    // Round totals consistently using floor/ceil rule before finalizing invoice
+    if (Array.isArray(enquiry.items) && enquiry.items.length > 0) {
+      enquiry.items = enquiry.items.map((it) => {
+        const qty = Number(it.quantity) || 1;
+        const rate = roundInvoiceAmount(it.rate || 0);
+        const amount = roundInvoiceAmount(it.amount || rate * qty);
+        return { ...(it.toObject ? it.toObject() : it), rate, amount };
+      });
+      enquiry.subtotal = roundInvoiceAmount(enquiry.items.reduce((acc, it) => acc + (it.amount || 0), 0));
+    } else if (enquiry.subtotal) {
+      enquiry.subtotal = roundInvoiceAmount(enquiry.subtotal);
+    }
+    enquiry.deliveryCharge = roundInvoiceAmount(enquiry.deliveryCharge || 0);
+    const tRate = Number(enquiry.taxRate) || 18;
+    enquiry.taxAmount = roundInvoiceAmount((enquiry.subtotal + enquiry.deliveryCharge) * (tRate / 100));
+    enquiry.totalAmount = roundInvoiceAmount(enquiry.subtotal + enquiry.deliveryCharge + enquiry.taxAmount);
+    enquiry.approvedPrice = enquiry.totalAmount;
 
     enquiry.invoiceGenerated = true;
     enquiry.invoiceNumber = invoiceNumber;
     if (!enquiry.invoiceDate) {
       enquiry.invoiceDate = new Date();
     }
+    if (enquiry.status !== ENQUIRY_STATUS.APPROVED) {
+      enquiry.status = ENQUIRY_STATUS.APPROVED;
+      if (!enquiry.approvedAt) enquiry.approvedAt = new Date();
+    }
     await enquiry.save();
 
     res.json({
       success: true,
-      message: `Invoice #${invoiceNumber} successfully generated from Quotation #${enquiry.quotationNumber}.`,
+      message: `Invoice #${invoiceNumber} successfully generated from Quotation #${enquiry.quotationNumber || enquiry.enquiryNumber}.`,
       data: enquiry,
     });
   } catch (error) {

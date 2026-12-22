@@ -1,5 +1,7 @@
 import { Supplier } from '../models/Supplier.js';
 import { PurchaseInvoice } from '../models/PurchaseInvoice.js';
+import { PurchaseCustomer } from '../models/PurchaseCustomer.js';
+import { roundInvoiceAmount } from '../utils/numberUtils.js';
 
 // Helper to recalculate supplier totals accurately
 const recalculateSupplierTotals = async (supplierId) => {
@@ -10,11 +12,190 @@ const recalculateSupplierTotals = async (supplierId) => {
   const balanceDue = Math.max(0, totalPurchases - totalPaid);
 
   await Supplier.findByIdAndUpdate(supplierId, {
-    totalPurchases: Math.round(totalPurchases * 100) / 100,
-    totalPaid: Math.round(totalPaid * 100) / 100,
-    balanceDue: Math.round(balanceDue * 100) / 100,
+    totalPurchases: roundInvoiceAmount(totalPurchases),
+    totalPaid: roundInvoiceAmount(totalPaid),
+    balanceDue: roundInvoiceAmount(balanceDue),
     invoiceCount: invoices.length,
   });
+};
+
+// ==========================================
+// PURCHASE CUSTOMERS (B2B Buyer Details)
+// ==========================================
+
+export const getPurchaseCustomers = async (req, res, next) => {
+  try {
+    const { search, customerType, limit = 200 } = req.query;
+    const query = {};
+    if (customerType && ['new', 'existing', 'non_discount'].includes(customerType)) {
+      query.customerType = customerType;
+    }
+    if (search) {
+      query.$or = [
+        { customerName: { $regex: search, $options: 'i' } },
+        { companyName: { $regex: search, $options: 'i' } },
+        { gstNumber: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { mobileNumber: { $regex: search, $options: 'i' } },
+        { city: { $regex: search, $options: 'i' } },
+        { transportDetails: { $regex: search, $options: 'i' } },
+      ];
+    }
+    const customers = await PurchaseCustomer.find(query)
+      .sort({ createdAt: -1 })
+      .limit(Number(limit) || 200);
+    res.json({ success: true, data: customers });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const createPurchaseCustomer = async (req, res, next) => {
+  try {
+    const {
+      customerName,
+      companyName = '',
+      gstNumber = '',
+      email = '',
+      mobileNumber = '',
+      billingAddress = '',
+      deliveryAddress = '',
+      city = '',
+      state = 'Tamil Nadu',
+      pincode = '',
+      country = 'India',
+      transportDetails = '',
+      customerType = 'new',
+      notes = '',
+    } = req.body;
+
+    if (!customerName || !String(customerName).trim()) {
+      return res.status(400).json({ success: false, message: 'Customer Name is required.' });
+    }
+
+    const cleanGst = String(gstNumber || '').trim().toUpperCase();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanMobile = String(mobileNumber || '').trim();
+
+    // Prevent duplicate customer records by GSTIN, Email, or Mobile Number
+    const dupConditions = [];
+    if (cleanGst) dupConditions.push({ gstNumber: cleanGst });
+    if (cleanEmail) dupConditions.push({ email: cleanEmail });
+    if (cleanMobile) dupConditions.push({ mobileNumber: cleanMobile });
+
+    if (dupConditions.length > 0) {
+      const existing = await PurchaseCustomer.findOne({ $or: dupConditions });
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          message: `Duplicate customer detected: "${existing.customerName}" already has matching GST/Email/Mobile.`,
+          data: existing,
+        });
+      }
+    }
+
+    const customer = await PurchaseCustomer.create({
+      customerName: String(customerName).trim(),
+      companyName: String(companyName || '').trim(),
+      gstNumber: cleanGst,
+      email: cleanEmail,
+      mobileNumber: cleanMobile,
+      billingAddress: String(billingAddress || '').trim(),
+      deliveryAddress: String(deliveryAddress || '').trim(),
+      city: String(city || '').trim(),
+      state: String(state || 'Tamil Nadu').trim(),
+      pincode: String(pincode || '').trim(),
+      country: String(country || 'India').trim(),
+      transportDetails: String(transportDetails || '').trim(),
+      customerType: ['new', 'existing', 'non_discount'].includes(customerType) ? customerType : 'new',
+      notes: String(notes || '').trim(),
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Customer details saved successfully.',
+      data: customer,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updatePurchaseCustomer = async (req, res, next) => {
+  try {
+    const customer = await PurchaseCustomer.findById(req.params.id);
+    if (!customer) {
+      return res.status(404).json({ success: false, message: 'Customer record not found.' });
+    }
+
+    const fields = [
+      'customerName',
+      'companyName',
+      'gstNumber',
+      'email',
+      'mobileNumber',
+      'billingAddress',
+      'deliveryAddress',
+      'city',
+      'state',
+      'pincode',
+      'country',
+      'transportDetails',
+      'customerType',
+      'notes',
+      'isActive',
+    ];
+
+    const cleanGst = req.body.gstNumber !== undefined ? String(req.body.gstNumber || '').trim().toUpperCase() : undefined;
+    const cleanEmail = req.body.email !== undefined ? String(req.body.email || '').trim().toLowerCase() : undefined;
+    const cleanMobile = req.body.mobileNumber !== undefined ? String(req.body.mobileNumber || '').trim() : undefined;
+
+    const dupConditions = [];
+    if (cleanGst && cleanGst !== customer.gstNumber) dupConditions.push({ gstNumber: cleanGst });
+    if (cleanEmail && cleanEmail !== customer.email) dupConditions.push({ email: cleanEmail });
+    if (cleanMobile && cleanMobile !== customer.mobileNumber) dupConditions.push({ mobileNumber: cleanMobile });
+
+    if (dupConditions.length > 0) {
+      const dup = await PurchaseCustomer.findOne({ _id: { $ne: customer._id }, $or: dupConditions });
+      if (dup) {
+        return res.status(409).json({
+          success: false,
+          message: `Duplicate record: "${dup.customerName}" already uses this GST/Email/Mobile.`,
+        });
+      }
+    }
+
+    fields.forEach((f) => {
+      if (req.body[f] !== undefined) {
+        if (f === 'gstNumber') customer.gstNumber = cleanGst;
+        else if (f === 'email') customer.email = cleanEmail;
+        else if (f === 'mobileNumber') customer.mobileNumber = cleanMobile;
+        else if (f === 'isActive') customer.isActive = Boolean(req.body[f]);
+        else customer[f] = String(req.body[f] || '').trim();
+      }
+    });
+
+    await customer.save();
+    res.json({
+      success: true,
+      message: 'Customer details updated successfully.',
+      data: customer,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deletePurchaseCustomer = async (req, res, next) => {
+  try {
+    const customer = await PurchaseCustomer.findByIdAndDelete(req.params.id);
+    if (!customer) {
+      return res.status(404).json({ success: false, message: 'Customer record not found.' });
+    }
+    res.json({ success: true, message: 'Customer record deleted successfully.' });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // ==========================================
@@ -269,10 +450,12 @@ export const createPurchaseInvoice = async (req, res, next) => {
       };
     });
 
-    const parsedShipping = Number(shippingCost) || 0;
-    const parsedDiscount = Number(discount) || 0;
-    const grandTotal = Math.round((calculatedSubtotal + calculatedTax + parsedShipping - parsedDiscount) * 100) / 100;
-    const initialPaid = Math.min(grandTotal, Number(initialPayment) || 0);
+    const parsedShipping = roundInvoiceAmount(Number(shippingCost) || 0);
+    const parsedDiscount = roundInvoiceAmount(Number(discount) || 0);
+    const roundedSub = roundInvoiceAmount(calculatedSubtotal);
+    const roundedTax = roundInvoiceAmount(calculatedTax);
+    const grandTotal = roundInvoiceAmount(roundedSub + roundedTax + parsedShipping - parsedDiscount);
+    const initialPaid = Math.min(grandTotal, roundInvoiceAmount(Number(initialPayment) || 0));
 
     const payments = [];
     if (initialPaid > 0) {
@@ -289,6 +472,8 @@ export const createPurchaseInvoice = async (req, res, next) => {
     const newInvoice = await PurchaseInvoice.create({
       supplier: supplierDoc._id,
       supplierName: supplierDoc.name,
+      purchaseCustomer: req.body.purchaseCustomer || null,
+      customerDetails: req.body.customerDetails || undefined,
       vendorInvoiceNumber: vendorInvoiceNumber || '',
       purchaseDate: purchaseDate ? new Date(purchaseDate) : new Date(),
       dueDate: dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),

@@ -135,6 +135,8 @@ export const getRevenueAndBookingCharts = async (req, res, next) => {
       bookingStatusDistribution,
       monthlyEnquiries,
       enquiryStatusCounts,
+      enquiryTypeAgg,
+      totalEnquiriesAllTime,
       productEnquiryAgg,
     ] = await Promise.all([
       Payment.aggregate([
@@ -202,6 +204,16 @@ export const getRevenueAndBookingCharts = async (req, res, next) => {
           },
         },
       ]),
+      // 2b. All 5 Existing Enquiry Categories Breakdown (Real DB Counts)
+      ContactEnquiry.aggregate([
+        {
+          $group: {
+            _id: { $ifNull: ['$enquiryType', 'general'] },
+            count: { $sum: 1 },
+          },
+        },
+      ]),
+      ContactEnquiry.countDocuments(),
       // 3. Enquiry Product / Make Breakdown
       ContactEnquiry.aggregate([
         {
@@ -285,8 +297,27 @@ export const getRevenueAndBookingCharts = async (req, res, next) => {
     };
     const COLOR_PALETTE = ['#F59E0B', '#EF4444', '#10B981', '#3B82F6', '#F97316', '#06B6D4', '#8B5CF6', '#EC4899', '#14B8A6'];
 
+    // Build strictly real DB counts for all 5 existing enquiry categories
+    const ENQUIRY_CATEGORY_DEFS = [
+      { key: 'general', name: 'General Enquiry', color: '#2563EB' },
+      { key: 'rfq', name: 'Quotation (RFQ)', color: '#F59E0B' },
+      { key: 'bulk_order', name: 'Bulk Order', color: '#F97316' },
+      { key: 'ticket_booking', name: 'Ticket Booking', color: '#10B981' },
+      { key: 'travel_booking', name: 'Travel Booking', color: '#8B5CF6' },
+    ];
+    const typeCountMap = new Map(
+      (enquiryTypeAgg || []).map((item) => [String(item._id || 'general'), Number(item.count) || 0])
+    );
+    const enquiryCategoryDistribution = ENQUIRY_CATEGORY_DEFS.map((cat) => ({
+      key: cat.key,
+      name: cat.name,
+      count: typeCountMap.get(cat.key) || 0,
+      value: typeCountMap.get(cat.key) || 0,
+      color: cat.color,
+    }));
+
     let productEnquiryDistribution = (productEnquiryAgg || []).map((item, idx) => {
-      const brandKey = item._id || 'PIX';
+      const brandKey = item._id || 'General';
       const color = PRODUCT_BRAND_COLORS[brandKey] || COLOR_PALETTE[idx % COLOR_PALETTE.length];
       return {
         name: brandKey,
@@ -294,17 +325,6 @@ export const getRevenueAndBookingCharts = async (req, res, next) => {
         color,
       };
     });
-
-    // If empty, provide standard initial catalog brand breakdown
-    if (productEnquiryDistribution.length === 0) {
-      productEnquiryDistribution = [
-        { name: 'PIX Belts', value: 12, color: '#F59E0B' },
-        { name: 'Fenner Belts', value: 8, color: '#EF4444' },
-        { name: 'NBC Bearings', value: 7, color: '#10B981' },
-        { name: 'SKF Bearings', value: 5, color: '#3B82F6' },
-        { name: 'Timken Bearings', value: 4, color: '#F97316' },
-      ];
-    }
 
     res.json({
       success: true,
@@ -321,6 +341,8 @@ export const getRevenueAndBookingCharts = async (req, res, next) => {
           count: item.count,
         })),
         enquiryCompletionCircle,
+        enquiryCategoryDistribution,
+        totalEnquiriesAllTime: Number(totalEnquiriesAllTime) || 0,
         productEnquiryDistribution,
       },
     });

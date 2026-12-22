@@ -81,6 +81,17 @@ const contactEnquirySchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    customerType: {
+      type: String,
+      enum: ['new', 'existing'],
+      default: 'new',
+      index: true,
+    },
+    transportDetails: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     companyName: {
       type: String,
       trim: true,

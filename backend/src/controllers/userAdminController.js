@@ -5,19 +5,45 @@ import { ROLES } from '../config/constants.js';
 
 export const getAllCustomers = async (req, res, next) => {
   try {
-    const { search, isActive, page = 1, limit = 10 } = req.query;
+    const { search, isActive, customerFilter, page = 1, limit = 10 } = req.query;
     const query = { role: ROLES.CUSTOMER };
 
     if (isActive !== undefined) {
       query.isActive = isActive === 'true';
     }
 
-    if (search) {
+    if (customerFilter === 'new') {
+      query.isNewUser = true;
+      query.isNonDiscount = { $ne: true };
+    } else if (customerFilter === 'existing') {
+      query.isNewUser = false;
+      query.isNonDiscount = { $ne: true };
+    } else if (customerFilter === 'non_discount') {
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
+        { isNonDiscount: true },
+        { customDiscountPercentage: 0, markupPercentage: 0, isNewUser: false },
       ];
+    }
+
+    if (search) {
+      const searchCond = {
+        $or: [
+          { name: { $regex: search, $options: 'i' } },
+          { email: { $regex: search, $options: 'i' } },
+          { phone: { $regex: search, $options: 'i' } },
+          { companyName: { $regex: search, $options: 'i' } },
+          { gstin: { $regex: search, $options: 'i' } },
+          { deliveryAddress: { $regex: search, $options: 'i' } },
+          { transportDetails: { $regex: search, $options: 'i' } },
+          { 'address.city': { $regex: search, $options: 'i' } },
+        ],
+      };
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, searchCond];
+        delete query.$or;
+      } else {
+        query.$or = searchCond.$or;
+      }
     }
 
     const pageNum = parseInt(page, 10) || 1;
@@ -91,7 +117,7 @@ export const toggleCustomerStatus = async (req, res, next) => {
 
 export const updateCustomerRate = async (req, res, next) => {
   try {
-    const { isNewUser, pricingTier, markupPercentage, customDiscountPercentage } = req.body;
+    const { isNewUser, pricingTier, markupPercentage, customDiscountPercentage, isNonDiscount } = req.body;
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
@@ -99,12 +125,79 @@ export const updateCustomerRate = async (req, res, next) => {
     if (pricingTier !== undefined) user.pricingTier = pricingTier;
     if (markupPercentage !== undefined) user.markupPercentage = Number(markupPercentage) || 0;
     if (customDiscountPercentage !== undefined) user.customDiscountPercentage = Number(customDiscountPercentage) || 0;
+    if (isNonDiscount !== undefined) user.isNonDiscount = Boolean(isNonDiscount);
 
     await user.save();
 
     res.json({
       success: true,
       message: 'Customer pricing rate updated successfully',
+      data: user,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateCustomerProfile = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ success: false, message: 'Customer not found' });
+
+    const {
+      name,
+      companyName,
+      gstin,
+      phone,
+      email,
+      address,
+      deliveryAddress,
+      transportDetails,
+      notes,
+      isNewUser,
+      isNonDiscount,
+      pricingTier,
+      customDiscountPercentage,
+      markupPercentage,
+    } = req.body;
+
+    if (name !== undefined && String(name).trim()) user.name = String(name).trim();
+    if (companyName !== undefined) user.companyName = String(companyName).trim();
+    if (gstin !== undefined) user.gstin = String(gstin).trim().toUpperCase();
+    if (phone !== undefined) user.phone = String(phone).trim();
+    if (email !== undefined && String(email).trim()) {
+      const normalizedEmail = String(email).trim().toLowerCase();
+      if (normalizedEmail !== user.email) {
+        const dup = await User.findOne({ email: normalizedEmail, _id: { $ne: user._id } });
+        if (dup) {
+          return res.status(409).json({ success: false, message: 'Another customer already uses this email address.' });
+        }
+        user.email = normalizedEmail;
+      }
+    }
+    if (address && typeof address === 'object') {
+      user.address = {
+        street: address.street ?? user.address?.street ?? '',
+        city: address.city ?? user.address?.city ?? '',
+        state: address.state ?? user.address?.state ?? '',
+        postalCode: address.postalCode ?? user.address?.postalCode ?? '',
+        country: address.country ?? user.address?.country ?? 'India',
+      };
+    }
+    if (deliveryAddress !== undefined) user.deliveryAddress = String(deliveryAddress).trim();
+    if (transportDetails !== undefined) user.transportDetails = String(transportDetails).trim();
+    if (notes !== undefined) user.notes = String(notes).trim();
+    if (isNewUser !== undefined) user.isNewUser = Boolean(isNewUser);
+    if (isNonDiscount !== undefined) user.isNonDiscount = Boolean(isNonDiscount);
+    if (pricingTier !== undefined) user.pricingTier = pricingTier;
+    if (customDiscountPercentage !== undefined) user.customDiscountPercentage = Number(customDiscountPercentage) || 0;
+    if (markupPercentage !== undefined) user.markupPercentage = Number(markupPercentage) || 0;
+
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Customer details updated successfully',
       data: user,
     });
   } catch (error) {

@@ -70,7 +70,7 @@ export const handleChatbotQuery = async (req, res, next) => {
       reply = isTamil
         ? `நாங்கள் 14 முன்னணி பிராண்டுகளை அதிகாரப்பூர்வமாக விநியோகிக்கிறோம்:\n\n1. **PIX**\n2. **JK Fenner**\n3. **Diamond**\n4. **NBC**\n5. **FAG**\n6. **SKF**\n7. **Timken**\n8. **NTN**\n9. **Siemens**\n10. **Crompton**\n11. **ABB**\n12. **Bharat Bijlee**\n13. **Shanthi Gears**\n14. **Vignesh Gears**`
         : `We stock and distribute 14 authorized industrial makes in exact order:\n\n1. **PIX**\n2. **JK Fenner**\n3. **Diamond**\n4. **NBC**\n5. **FAG**\n6. **SKF**\n7. **Timken**\n8. **NTN**\n9. **Siemens**\n10. **Crompton**\n11. **ABB**\n12. **Bharat Bijlee**\n13. **Shanthi Gears**\n14. **Vignesh Gears**`;
-      suggestions = ['View MRP Price List', 'Request RFQ', 'Calculate Net Price'];
+      suggestions = ['Browse Products', 'Quotation', 'Calculate Net Price'];
       quickLink = { label: 'Price List', url: '/price-list' };
     }
 
@@ -111,7 +111,7 @@ export const handleChatbotQuery = async (req, res, next) => {
       reply = isTamil
         ? `**எங்களை தொடர்பு கொள்ள:**\n\n📞 தொலைபேசி: **+91 74184 23238**\n✉️ மின்னஞ்சல்: **${email}**\n📍 தலைமை அலுவலகம்: ${address}\n⏰ வேலை நேரம்: திங்கள் - சனி (9:00 AM - 7:00 PM IST)\n\nGSTIN: 33HONPK5547G2ZK`
         : `**Contact Balumuni and Associates:**\n\n📞 Technical & Sales Desk: **+91 74184 23238**\n✉️ Direct Email: **${email}**\n📍 Headquarters: ${address}\n⏰ Working Hours: Monday - Saturday (9:00 AM - 7:00 PM IST)\n\nGSTIN: 33HONPK5547G2ZK`;
-      suggestions = ['Contact Page', 'Submit Message', 'Request RFQ'];
+      suggestions = ['Contact Page', 'Submit Message', 'Quotation'];
       quickLink = { label: 'Contact Us', url: '/contact' };
     }
 
@@ -136,7 +136,7 @@ export const handleChatbotQuery = async (req, res, next) => {
       reply = isTamil
         ? `உங்கள் கேள்விக்கு உதவ மகிழ்ச்சி அடைகிறேன். Balumuni & Associates மூலம் நீங்கள்:\n\n• PIX, NBC, HCH, Fenner, Timken, SKF பேரிங்ஸ் & பெல்ட்களை 45%-48% தள்ளுபடியில் பெறலாம்.\n• உங்கள் உதிரிபாக படங்களை (20 MP வரை) பதிவேற்றி விலை பெறலாம்.\n• எங்களை +91 74184 23238 என்ற எண்ணில் நேரடியாக அழைக்கலாம்.`
         : `I'd be glad to help with that. At Balumuni and Associates, we supply:\n\n• Genuine industrial bearings and belts from PIX, NBC, HCH, Fenner, Timken, and SKF at 45%-48% off MRP.\n• Instant RFQ quotations within 1 hour.\n• High-resolution specification photo upload (up to 20 MP) on the Home page.\n• Direct technical assistance at +91 74184 23238.`;
-      suggestions = ['Browse Products', 'MRP Price List', 'Request RFQ', 'Contact Support'];
+      suggestions = ['Browse Products', 'Quotation', 'Contact Support'];
       quickLink = { label: 'Explore Products', url: '/services' };
     }
 

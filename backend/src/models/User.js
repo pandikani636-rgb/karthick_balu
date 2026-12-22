@@ -55,6 +55,36 @@ const userSchema = new mongoose.Schema(
       postalCode: { type: String, default: '' },
       country: { type: String, default: 'India' },
     },
+    companyName: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    gstin: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    deliveryAddress: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    transportDetails: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    isNonDiscount: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     // Percentage-based pricing for new users
     isNewUser: {
       type: Boolean,
