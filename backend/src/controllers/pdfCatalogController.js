@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import mongoose from 'mongoose';
 import { PdfCatalog } from '../models/PdfCatalog.js';
 import { Service } from '../models/Service.js';
 import { ServiceCategory } from '../models/ServiceCategory.js';
@@ -44,6 +45,111 @@ const invalidateCatalogCache = (id) => {
     catalogDocCache.delete(String(id));
   } else {
     catalogDocCache.clear();
+  }
+};
+
+// ===== Durable PDF Binary Storage Helpers (Disk + MongoDB GridFS) =====
+const PDF_GRIDFS_BUCKET = 'pdfCatalogs';
+const isServerlessEnv = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+
+const getLocalUploadDir = () =>
+  isServerlessEnv
+    ? path.join(os.tmpdir(), 'bizzolution_uploads')
+    : path.resolve(process.cwd(), 'public', 'uploads');
+
+const getChunkRootDir = () => path.join(os.tmpdir(), 'bizzolution_pdf_chunks');
+
+const hasPdfMagicBytes = (buf) =>
+  Boolean(buf && buf.length >= 4 && buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46);
+
+const fileStartsWithPdf = (filePath) => {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const header = Buffer.alloc(4);
+    const bytesRead = fs.readSync(fd, header, 0, 4, 0);
+    fs.closeSync(fd);
+    return bytesRead === 4 && hasPdfMagicBytes(header);
+  } catch {
+    return false;
+  }
+};
+
+const getPdfGridFSBucket = () => {
+  if (!mongoose.connection?.db) return null;
+  return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+    bucketName: PDF_GRIDFS_BUCKET,
+  });
+};
+
+const savePdfFileToGridFS = async (filePath, originalName = 'catalog.pdf', metadata = {}) => {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  const bucket = getPdfGridFSBucket();
+  if (!bucket) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const uploadStream = bucket.openUploadStream(path.basename(originalName || 'catalog.pdf'), {
+        contentType: 'application/pdf',
+        metadata: {
+          ...metadata,
+          uploadedAt: new Date(),
+        },
+      });
+      const readStream = fs.createReadStream(filePath);
+      readStream.on('error', (err) => {
+        console.warn('[GridFS Read Error]', err.message);
+        resolve(null);
+      });
+      uploadStream.on('error', (err) => {
+        console.warn('[GridFS Write Error]', err.message);
+        resolve(null);
+      });
+      uploadStream.on('finish', () => {
+        resolve(uploadStream.id || null);
+      });
+      readStream.pipe(uploadStream);
+    } catch (err) {
+      console.warn('[GridFS Save Warning]', err.message);
+      resolve(null);
+    }
+  });
+};
+
+const deletePdfFromGridFS = async (gridfsFileId) => {
+  if (!gridfsFileId) return;
+  try {
+    const bucket = getPdfGridFSBucket();
+    if (!bucket) return;
+    const objId = typeof gridfsFileId === 'string' ? new mongoose.Types.ObjectId(gridfsFileId) : gridfsFileId;
+    await bucket.delete(objId);
+  } catch (err) {
+    // Ignore missing file errors
+    if (!/FileNotFound/i.test(err?.message || '')) {
+      console.warn('[GridFS Delete Warning]', err.message);
+    }
+  }
+};
+
+const getCatalogStreamUrl = (id) => (id ? `/api/v1/pdf-catalog/${id}/file` : '');
+
+const removeLocalUploadIfExists = (fileUrl) => {
+  if (!fileUrl) return;
+  try {
+    const parsed = new URL(fileUrl, 'http://localhost');
+    if (parsed.pathname.startsWith('/uploads/')) {
+      const fileName = path.basename(decodeURIComponent(parsed.pathname));
+      if (fileName && fileName !== '.' && fileName !== '..' && !fileName.includes('..')) {
+        const candidates = [
+          path.resolve(process.cwd(), 'public', 'uploads', fileName),
+          path.resolve(process.cwd(), 'backend', 'public', 'uploads', fileName),
+          path.join(os.tmpdir(), 'bizzolution_uploads', fileName),
+        ];
+        const existing = candidates.find((p) => fs.existsSync(p));
+        if (existing) fs.unlinkSync(existing);
+      }
+    }
+  } catch {
+    // ignore cleanup failures
   }
 };
 
@@ -684,6 +790,10 @@ export const uploadPdfCatalog = async (req, res, next) => {
         const file = pdfFiles[i];
         console.log(`[PDF Upload ${i + 1}/${pdfFiles.length}] Processing '${file.originalname}' (${file.size} bytes)...`);
 
+        const gridfsFileId = file.path && fs.existsSync(file.path)
+          ? await savePdfFileToGridFS(file.path, file.originalname, { source: 'multipart_upload' })
+          : null;
+
         const fileUrl = await processUploadedFile(file, req);
 
         const reqDiscount = discountPercentage !== undefined && discountPercentage !== null && discountPercentage !== ''
@@ -724,6 +834,7 @@ export const uploadPdfCatalog = async (req, res, next) => {
           title: catalogTitle,
           fileName: file.originalname,
           fileUrl,
+          gridfsFileId,
           fileSize: file.size,
           totalCategories,
           totalProducts,
@@ -1004,6 +1115,8 @@ export const getPublicPdfCatalog = async (req, res, next) => {
       title: c.title,
       fileName: c.fileName,
       fileUrl: c.fileUrl || '',
+      streamUrl: getCatalogStreamUrl(c._id),
+      hasPdfFile: Boolean(c.fileUrl || c.gridfsFileId),
       brand: c.brand || '',
       discountPercentage: c.discountPercentage ?? 46,
       categoryName: c.categoryName || '',
@@ -1304,6 +1417,8 @@ export const getPublicPdfCatalog = async (req, res, next) => {
           title: consolidatedTitle,
           fileName: consolidatedFileName,
           fileUrl: primaryCatalog.fileUrl || '',
+          streamUrl: getCatalogStreamUrl(primaryCatalog._id),
+          hasPdfFile: Boolean(primaryCatalog.fileUrl || primaryCatalog.gridfsFileId),
           brand: primaryCatalog.brand || '',
           categoryName: primaryCatalog.categoryName || '',
           discountPercentage: primaryCatalog.discountPercentage ?? 48,
@@ -1809,6 +1924,10 @@ export const deletePdfCatalog = async (req, res, next) => {
       }
     }
 
+    if (catalog.gridfsFileId) {
+      await deletePdfFromGridFS(catalog.gridfsFileId);
+    }
+
     await catalog.deleteOne();
     invalidateCatalogCache(req.params.id);
     res.json({ success: true, message: 'Catalog deleted successfully' });
@@ -1859,6 +1978,7 @@ export const getPdfProductByPartNumber = async (req, res, next) => {
                   catalogId: catalog._id,
                   catalogTitle: catalog.title,
                   pdfUrl: catalog.fileUrl || '',
+                  streamUrl: getCatalogStreamUrl(catalog._id),
                 },
               });
             }
@@ -1947,16 +2067,63 @@ export const updateCatalogDiscount = async (req, res, next) => {
 };
 
 /**
+ * Helper to stream a local PDF file with HTTP Range & Content-Length support.
+ */
+const streamLocalPdfFile = (req, res, fullPath, safeFileName, etag = '') => {
+  const stat = fs.statSync(fullPath);
+  const totalSize = stat.size;
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+  if (etag) res.setHeader('ETag', etag);
+
+  if (req.method === 'HEAD') {
+    res.setHeader('Content-Length', totalSize);
+    return res.status(200).end();
+  }
+
+  const range = req.headers.range;
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+    if (!Number.isNaN(start) && start >= 0 && end >= start && end < totalSize) {
+      const chunkSize = end - start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+      res.setHeader('Content-Length', chunkSize);
+      return fs.createReadStream(fullPath, { start, end }).pipe(res);
+    }
+  }
+
+  res.setHeader('Content-Length', totalSize);
+  return fs.createReadStream(fullPath).pipe(res);
+};
+
+/**
  * Reliable PDF binary streaming endpoint for both public and admin catalog viewers.
- * Searches local disk storage (uploads, catalogs, temp dir) first, then proxies
- * remote HTTPS URLs (e.g. Cloudinary) server-side to avoid browser CORS / path failures.
+ * Search order:
+ *   1. Local disk storage (uploads, catalogs, temp dir) verified with %PDF header
+ *   2. Durable MongoDB GridFS storage (gridfsFileId)
+ *   3. Remote HTTPS URL (e.g. Cloudinary) proxied server-side with %PDF validation
  */
 export const streamPdfCatalogFile = async (req, res, next) => {
   try {
-    const catalog = await PdfCatalog.findById(req.params.id).select('title fileName fileUrl');
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid PDF catalog ID.' });
+    }
+
+    const catalog = await PdfCatalog.findById(req.params.id).select(
+      'title fileName fileUrl gridfsFileId updatedAt'
+    );
     if (!catalog) {
       return res.status(404).json({ success: false, message: 'PDF catalog not found.' });
     }
+
+    const safeFileName = (catalog.fileName || 'catalog.pdf').replace(/["\r\n]/g, '');
+    const etag = catalog.updatedAt ? `"${new Date(catalog.updatedAt).getTime()}"` : '';
 
     const candidateNames = [];
     if (catalog.fileUrl) {
@@ -1985,27 +2152,68 @@ export const streamPdfCatalogFile = async (req, res, next) => {
       if (name === '.' || name === '..' || name.includes('..')) continue;
       for (const dir of searchDirs) {
         const fullPath = path.join(dir, name);
-        if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-          const safeFileName = (catalog.fileName || name).replace(/["\r\n]/g, '');
-          res.setHeader('Content-Type', 'application/pdf');
-          res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
-          res.setHeader('Cache-Control', 'public, max-age=3600');
-          return fs.createReadStream(fullPath).pipe(res);
+        if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile() && fileStartsWithPdf(fullPath)) {
+          return streamLocalPdfFile(req, res, fullPath, safeFileName, etag);
         }
       }
     }
 
+    // Fallback 2: Stream from durable MongoDB GridFS
+    if (catalog.gridfsFileId) {
+      const bucket = getPdfGridFSBucket();
+      if (bucket) {
+        try {
+          const objId = new mongoose.Types.ObjectId(catalog.gridfsFileId);
+          const files = await bucket.find({ _id: objId }).toArray();
+          if (files && files.length > 0) {
+            const totalSize = files[0].length;
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+            if (etag) res.setHeader('ETag', etag);
+
+            if (req.method === 'HEAD') {
+              res.setHeader('Content-Length', totalSize);
+              return res.status(200).end();
+            }
+
+            const range = req.headers.range;
+            if (range) {
+              const parts = range.replace(/bytes=/, '').split('-');
+              const start = parseInt(parts[0], 10);
+              const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+              if (!Number.isNaN(start) && start >= 0 && end >= start && end < totalSize) {
+                res.status(206);
+                res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+                res.setHeader('Content-Length', end - start + 1);
+                return bucket.openDownloadStream(objId, { start, end: end + 1 }).pipe(res);
+              }
+            }
+
+            res.setHeader('Content-Length', totalSize);
+            return bucket.openDownloadStream(objId).pipe(res);
+          }
+        } catch (gfsErr) {
+          console.warn('[PDF GridFS Stream Warning]', gfsErr.message);
+        }
+      }
+    }
+
+    // Fallback 3: Proxy remote HTTPS URL (e.g. Cloudinary), strictly verifying %PDF magic bytes
     if (catalog.fileUrl && /^https?:\/\//i.test(catalog.fileUrl)) {
       try {
         const upstream = await fetch(catalog.fileUrl);
         if (upstream.ok) {
           const arrBuf = await upstream.arrayBuffer();
           const buf = Buffer.from(arrBuf);
-          if (buf.length > 4 && buf.subarray(0, 4).toString('ascii') === '%PDF') {
-            const safeFileName = (catalog.fileName || 'catalog.pdf').replace(/["\r\n]/g, '');
+          if (hasPdfMagicBytes(buf)) {
             res.setHeader('Content-Type', 'application/pdf');
             res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
-            res.setHeader('Cache-Control', 'public, max-age=3600');
+            res.setHeader('Content-Length', buf.length);
+            res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+            if (etag) res.setHeader('ETag', etag);
+            if (req.method === 'HEAD') return res.status(200).end();
             return res.end(buf);
           }
         }
@@ -2016,7 +2224,353 @@ export const streamPdfCatalogFile = async (req, res, next) => {
 
     return res.status(404).json({
       success: false,
-      message: 'PDF binary file is not stored on this server. Please re-upload the PDF file in Admin PDF Catalog Import.',
+      hasPdfFile: false,
+      message: 'PDF binary file is not stored on this server. Please upload/attach the PDF file in Admin PDF Catalog.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Admin: Upload a single binary chunk of a large PDF (bypasses nginx 1MB / Vercel 4.5MB limits).
+ */
+export const uploadPdfChunk = async (req, res, next) => {
+  try {
+    const rawUploadId = String(req.body?.uploadId || '').trim();
+    const safeUploadId = rawUploadId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const chunkIndex = parseInt(req.body?.chunkIndex, 10);
+    const totalChunks = parseInt(req.body?.totalChunks, 10);
+
+    if (!safeUploadId || safeUploadId.length < 6) {
+      return res.status(400).json({ success: false, message: 'A valid uploadId is required.' });
+    }
+    if (Number.isNaN(chunkIndex) || chunkIndex < 0 || Number.isNaN(totalChunks) || totalChunks < 1 || chunkIndex >= totalChunks) {
+      return res.status(400).json({ success: false, message: 'Invalid chunkIndex or totalChunks.' });
+    }
+
+    const uploadedChunkFile = req.file || (Array.isArray(req.files) ? req.files[0] : null);
+    let chunkBuffer = null;
+
+    if (uploadedChunkFile && uploadedChunkFile.path && fs.existsSync(uploadedChunkFile.path)) {
+      chunkBuffer = fs.readFileSync(uploadedChunkFile.path);
+      try {
+        fs.unlinkSync(uploadedChunkFile.path);
+      } catch {
+        // ignore temp unlink error
+      }
+    } else if (typeof req.body?.chunkBase64 === 'string' && req.body.chunkBase64.length > 0) {
+      chunkBuffer = Buffer.from(req.body.chunkBase64, 'base64');
+    }
+
+    if (!chunkBuffer || chunkBuffer.length === 0) {
+      return res.status(400).json({ success: false, message: 'Chunk payload is empty.' });
+    }
+
+    const chunkDir = path.join(getChunkRootDir(), safeUploadId);
+    fs.mkdirSync(chunkDir, { recursive: true });
+    const chunkPath = path.join(chunkDir, `chunk-${String(chunkIndex).padStart(6, '0')}`);
+    fs.writeFileSync(chunkPath, chunkBuffer);
+
+    return res.json({
+      success: true,
+      uploadId: safeUploadId,
+      chunkIndex,
+      totalChunks,
+      receivedBytes: chunkBuffer.length,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Admin: Reassemble uploaded PDF chunks, verify %PDF magic bytes, store durably
+ * on disk + MongoDB GridFS (and Cloudinary if configured), and either attach to an
+ * existing PdfCatalog (catalogId) or create a brand-new parsed PdfCatalog record.
+ */
+export const completeChunkedPdfUpload = async (req, res, next) => {
+  const rawUploadId = String(req.body?.uploadId || '').trim();
+  const safeUploadId = rawUploadId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const chunkDir = safeUploadId ? path.join(getChunkRootDir(), safeUploadId) : '';
+  let assembledPath = '';
+
+  try {
+    const totalChunks = parseInt(req.body?.totalChunks, 10);
+    const originalName = path.basename(String(req.body?.fileName || 'Catalog.pdf').trim() || 'Catalog.pdf');
+    const catalogId = req.body?.catalogId ? String(req.body.catalogId).trim() : '';
+
+    if (!safeUploadId || !chunkDir || !fs.existsSync(chunkDir)) {
+      return res.status(400).json({ success: false, message: 'Upload session not found or expired. Please retry.' });
+    }
+    if (Number.isNaN(totalChunks) || totalChunks < 1) {
+      return res.status(400).json({ success: false, message: 'Invalid totalChunks.' });
+    }
+
+    // Verify all chunks exist before assembling
+    const chunkPaths = [];
+    for (let i = 0; i < totalChunks; i++) {
+      const p = path.join(chunkDir, `chunk-${String(i).padStart(6, '0')}`);
+      if (!fs.existsSync(p)) {
+        return res.status(400).json({
+          success: false,
+          message: `Missing PDF chunk ${i + 1}/${totalChunks}. Please retry upload.`,
+        });
+      }
+      chunkPaths.push(p);
+    }
+
+    const uploadsDir = getLocalUploadDir();
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const safeStoredName = `${Date.now()}-${Math.round(Math.random() * 1e9)}.pdf`;
+    assembledPath = path.join(uploadsDir, safeStoredName);
+
+    const writeFd = fs.openSync(assembledPath, 'w');
+    let totalBytes = 0;
+    try {
+      for (const cp of chunkPaths) {
+        const data = fs.readFileSync(cp);
+        fs.writeSync(writeFd, data);
+        totalBytes += data.length;
+      }
+    } finally {
+      fs.closeSync(writeFd);
+    }
+
+    if (!fileStartsWithPdf(assembledPath)) {
+      if (fs.existsSync(assembledPath)) fs.unlinkSync(assembledPath);
+      return res.status(400).json({
+        success: false,
+        message: 'Uploaded file is not a valid PDF document (%PDF header missing).',
+      });
+    }
+
+    // Persist durably in MongoDB GridFS
+    const gridfsFileId = await savePdfFileToGridFS(assembledPath, originalName, {
+      source: catalogId ? 'chunked_attach' : 'chunked_upload',
+      catalogId: catalogId || undefined,
+    });
+
+    // Build fileUrl (Cloudinary if configured, otherwise local /uploads URL)
+    const fakeMulterFile = {
+      path: assembledPath,
+      filename: safeStoredName,
+      originalname: originalName,
+      mimetype: 'application/pdf',
+      size: totalBytes,
+    };
+    const fileUrl = await processUploadedFile(fakeMulterFile, req);
+
+    // Case 1: Attach/replace PDF binary on an EXISTING catalog record without losing products/discounts!
+    if (catalogId) {
+      if (!mongoose.isValidObjectId(catalogId)) {
+        return res.status(400).json({ success: false, message: 'Invalid catalogId.' });
+      }
+      const existing = await PdfCatalog.findById(catalogId);
+      if (!existing) {
+        return res.status(404).json({ success: false, message: 'Target PDF catalog not found.' });
+      }
+
+      const oldGridfsId = existing.gridfsFileId;
+      const oldFileUrl = existing.fileUrl;
+
+      existing.fileUrl = fileUrl;
+      existing.gridfsFileId = gridfsFileId;
+      existing.fileSize = totalBytes;
+      if (!existing.fileName || !/\.pdf$/i.test(existing.fileName)) {
+        existing.fileName = originalName;
+      }
+      await existing.save();
+      invalidateCatalogCache(existing._id);
+
+      if (oldGridfsId && String(oldGridfsId) !== String(gridfsFileId)) {
+        await deletePdfFromGridFS(oldGridfsId);
+      }
+      if (oldFileUrl && oldFileUrl !== fileUrl) {
+        removeLocalUploadIfExists(oldFileUrl);
+      }
+
+      return res.json({
+        success: true,
+        message: `PDF file attached to "${existing.title}" successfully!`,
+        data: {
+          ...existing.toObject(),
+          streamUrl: getCatalogStreamUrl(existing._id),
+          hasPdfFile: true,
+        },
+      });
+    }
+
+    // Case 2: Create a NEW catalog record with parsed products AND complete stored PDF binary
+    const {
+      title,
+      categoryName,
+      categoryId,
+      discountPercentage,
+      brand,
+      isAdminOnly,
+      fileType,
+      extractedText,
+    } = req.body || {};
+
+    const isReqAdminOnly = isAdminOnly === true || isAdminOnly === 'true' || isAdminOnly === 1 || isAdminOnly === '1';
+    const reqFileType = fileType || (isReqAdminOnly ? 'internal_doc' : 'catalog');
+    const reqDiscount = discountPercentage !== undefined && discountPercentage !== null && discountPercentage !== ''
+      ? Number(discountPercentage)
+      : null;
+    const reqBrand = brand || null;
+
+    let parsedTitle = '';
+    let categories = [];
+    let totalCategories = 0;
+    let totalProducts = 0;
+    let parsedBrand = 'General';
+    let parsedDiscount = 46;
+    let parsedCategoryName = '';
+
+    // Parse from server PDF binary when it exists on disk, else from client-provided extractedText
+    const parsePath = fs.existsSync(assembledPath) ? assembledPath : null;
+    if (parsePath) {
+      try {
+        const parsed = await parsePdfCatalogText(parsePath, originalName, '', reqDiscount, reqBrand);
+        parsedTitle = parsed.title;
+        categories = parsed.categories || [];
+        totalCategories = parsed.totalCategories || 0;
+        totalProducts = parsed.totalProducts || 0;
+        parsedBrand = parsed.brand || 'General';
+        parsedDiscount = parsed.discountPercentage ?? 46;
+        parsedCategoryName = parsed.categoryName || '';
+      } catch (err) {
+        console.warn(`[Chunked PDF parse notice for ${originalName}]:`, err.message);
+      }
+    }
+
+    if (totalProducts === 0 && extractedText && String(extractedText).trim()) {
+      try {
+        const parsed = await parsePdfCatalogText(null, originalName, String(extractedText), reqDiscount, reqBrand);
+        parsedTitle = parsedTitle || parsed.title;
+        categories = parsed.categories || [];
+        totalCategories = parsed.totalCategories || 0;
+        totalProducts = parsed.totalProducts || 0;
+        parsedBrand = parsed.brand || parsedBrand;
+        parsedDiscount = parsed.discountPercentage ?? parsedDiscount;
+        parsedCategoryName = parsed.categoryName || parsedCategoryName;
+      } catch (err) {
+        console.warn(`[Chunked PDF fallback text parse notice]:`, err.message);
+      }
+    }
+
+    const catalogTitle = (title && String(title).trim()) || parsedTitle || originalName.replace(/\.pdf$/i, '');
+    const finalBrand = reqBrand || parsedBrand || 'General';
+    const finalDiscount = reqDiscount !== null ? reqDiscount : (parsedDiscount ?? 46);
+
+    const catalog = await PdfCatalog.create({
+      title: catalogTitle,
+      fileName: originalName,
+      fileUrl,
+      gridfsFileId,
+      fileSize: totalBytes,
+      totalCategories,
+      totalProducts,
+      categoryName: categoryName || parsedCategoryName || '',
+      categoryId: categoryId || null,
+      brand: finalBrand,
+      discountPercentage: finalDiscount,
+      categories,
+      uploadedBy: req.user ? req.user._id : null,
+      isActive: true,
+      isAdminOnly: isReqAdminOnly,
+      fileType: reqFileType,
+    });
+
+    await notifyAdmins({
+      title: `1 PDF Product Catalog Imported & Stored`,
+      message: `Successfully uploaded "${catalogTitle}" (${totalProducts} products across ${totalCategories} categories) with complete viewable PDF stored.`,
+      type: 'system',
+      link: '/admin/pdf-catalog',
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: `PDF Catalog '${catalog.title}' uploaded & stored (${totalProducts} products extracted). Complete original PDF is now live!`,
+      data: {
+        ...catalog.toObject(),
+        streamUrl: getCatalogStreamUrl(catalog._id),
+        hasPdfFile: true,
+      },
+      catalogs: [catalog],
+      totalFiles: 1,
+      grandTotalProducts: totalProducts,
+    });
+  } catch (error) {
+    console.error('[Complete Chunked PDF Upload Error]', error);
+    next(error);
+  } finally {
+    if (chunkDir && fs.existsSync(chunkDir)) {
+      try {
+        fs.rmSync(chunkDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+  }
+};
+
+/**
+ * Admin: Attach or replace the PDF binary on an existing catalog via single-request FormData.
+ */
+export const attachPdfCatalogFile = async (req, res, next) => {
+  try {
+    const rawFiles = req.files && req.files.length > 0 ? req.files : (req.file ? [req.file] : []);
+    const file = rawFiles[0];
+    if (!file) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid PDF file.' });
+    }
+
+    if (!fileStartsWithPdf(file.path)) {
+      if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      return res.status(400).json({ success: false, message: 'Uploaded file is not a valid PDF document.' });
+    }
+
+    const catalog = await PdfCatalog.findById(req.params.id);
+    if (!catalog) {
+      if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+      return res.status(404).json({ success: false, message: 'PDF catalog not found.' });
+    }
+
+    const oldGridfsId = catalog.gridfsFileId;
+    const oldFileUrl = catalog.fileUrl;
+
+    const gridfsFileId = await savePdfFileToGridFS(file.path, file.originalname || catalog.fileName, {
+      source: 'direct_attach',
+      catalogId: String(catalog._id),
+    });
+    const fileUrl = await processUploadedFile(file, req);
+
+    catalog.fileUrl = fileUrl;
+    catalog.gridfsFileId = gridfsFileId;
+    catalog.fileSize = file.size;
+    if (!catalog.fileName || !/\.pdf$/i.test(catalog.fileName)) {
+      catalog.fileName = file.originalname;
+    }
+    await catalog.save();
+    invalidateCatalogCache(catalog._id);
+
+    if (oldGridfsId && String(oldGridfsId) !== String(gridfsFileId)) {
+      await deletePdfFromGridFS(oldGridfsId);
+    }
+    if (oldFileUrl && oldFileUrl !== fileUrl) {
+      removeLocalUploadIfExists(oldFileUrl);
+    }
+
+    res.json({
+      success: true,
+      message: `PDF file attached to "${catalog.title}" successfully!`,
+      data: {
+        ...catalog.toObject(),
+        streamUrl: getCatalogStreamUrl(catalog._id),
+        hasPdfFile: true,
+      },
     });
   } catch (error) {
     next(error);

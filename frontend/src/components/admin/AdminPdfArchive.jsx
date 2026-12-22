@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, ExternalLink, FileText, Save, Trash2, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, ExternalLink, FileText, Save, Trash2, UploadCloud, X } from 'lucide-react';
 import { formatCurrency, formatDate } from '../../utils/formatters';
-import { getAssetUrl } from '../../services/api';
+import { getCatalogStreamUrl } from '../../utils/pdfUploadHelper';
 
 export const AdminPdfArchive = ({
   catalogs,
@@ -15,6 +15,9 @@ export const AdminPdfArchive = ({
   onToggleAdminOnly,
   onToggleActive,
   onReprocess,
+  onAttachPdf,
+  attachingPdfId,
+  attachingProgress,
   togglingAdminOnlyId,
   togglingId,
   reprocessingId,
@@ -27,6 +30,25 @@ export const AdminPdfArchive = ({
   const [editingPricingId, setEditingPricingId] = useState(null);
   const [discountValue, setDiscountValue] = useState('');
   const [brandValue, setBrandValue] = useState('');
+  const attachTargetIdRef = useRef(null);
+  const attachInputRef = useRef(null);
+
+  const triggerAttachPdf = (catalogId) => {
+    attachTargetIdRef.current = catalogId;
+    if (attachInputRef.current) {
+      attachInputRef.current.value = '';
+      attachInputRef.current.click();
+    }
+  };
+
+  const handleAttachInputChange = (event) => {
+    const file = event.target.files?.[0];
+    const targetId = attachTargetIdRef.current;
+    attachTargetIdRef.current = null;
+    if (file && targetId && typeof onAttachPdf === 'function') {
+      onAttachPdf(targetId, file);
+    }
+  };
 
   const visibleCatalogs = useMemo(() => {
     const pdfs = catalogs.filter((catalog) => /\.pdf$/i.test(catalog.fileName || ''));
@@ -58,6 +80,13 @@ export const AdminPdfArchive = ({
 
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
+      <input
+        ref={attachInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        className="hidden"
+        onChange={handleAttachInputChange}
+      />
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-navy">
@@ -110,6 +139,9 @@ export const AdminPdfArchive = ({
               visibleCatalogs.map((catalog) => {
                 const isExpanded = expandedId === catalog._id;
                 const isEditing = editingId === catalog._id;
+                const hasPdfBinary = Boolean(catalog.hasPdfFile || catalog.fileUrl || catalog.gridfsFileId);
+                const streamUrl = getCatalogStreamUrl(catalog);
+                const isAttachingThis = attachingPdfId === catalog._id;
                 const toggleExpanded = () => setExpandedId(isExpanded ? null : catalog._id);
 
                 return (
@@ -159,7 +191,20 @@ export const AdminPdfArchive = ({
                         ) : (
                           <>
                             <span className="block font-bold text-slate-900">{catalog.title}</span>
-                            <span className="mt-0.5 block text-[10px] text-slate-500">{catalog.fileName}</span>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] text-slate-500">{catalog.fileName}</span>
+                              {hasPdfBinary ? (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
+                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                  PDF Ready
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 border border-amber-300 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                                  <AlertTriangle className="h-2.5 w-2.5" />
+                                  PDF Missing
+                                </span>
+                              )}
+                            </div>
                           </>
                         )}
                       </td>
@@ -167,6 +212,18 @@ export const AdminPdfArchive = ({
                       <td className="px-3 py-3 text-right font-bold text-slate-700">{catalog.totalProducts || 0}</td>
                       <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>
                         <div className="flex justify-end gap-1.5">
+                          {typeof onAttachPdf === 'function' && !hasPdfBinary && (
+                            <button
+                              type="button"
+                              onClick={() => triggerAttachPdf(catalog._id)}
+                              disabled={isAttachingThis}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                              title="Upload the original PDF file so customers can view and click every element inside it"
+                            >
+                              <UploadCloud className="h-3.5 w-3.5" />
+                              {isAttachingThis ? (attachingProgress || 'Uploading...') : 'Upload PDF'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -203,26 +260,45 @@ export const AdminPdfArchive = ({
                                 <p><strong>Uploaded:</strong> {formatDate(catalog.createdAt)}</p>
                                 <p><strong>Brand:</strong> {catalog.brand || 'Not specified'}</p>
                               </div>
-                              {catalog.fileUrl && (
-                                <div className="flex items-center gap-2">
-                                  <a
-                                    href={getAssetUrl(catalog.fileUrl)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white"
+                              <div className="flex flex-wrap items-center gap-2">
+                                {typeof onAttachPdf === 'function' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => triggerAttachPdf(catalog._id)}
+                                    disabled={isAttachingThis}
+                                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60 ${
+                                      hasPdfBinary
+                                        ? 'border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100'
+                                        : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                                    }`}
                                   >
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                    View original PDF
-                                  </a>
-                                  <a
-                                    href={getAssetUrl(catalog.fileUrl)}
-                                    download={catalog.fileName || 'catalog.pdf'}
-                                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700"
-                                  >
-                                    Download PDF
-                                  </a>
-                                </div>
-                              )}
+                                    <UploadCloud className="h-3.5 w-3.5" />
+                                    {isAttachingThis
+                                      ? (attachingProgress || 'Uploading...')
+                                      : (hasPdfBinary ? 'Replace PDF file' : 'Upload PDF file')}
+                                  </button>
+                                )}
+                                {hasPdfBinary && (
+                                  <>
+                                    <a
+                                      href={streamUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white"
+                                    >
+                                      <ExternalLink className="h-3.5 w-3.5" />
+                                      View original PDF
+                                    </a>
+                                    <a
+                                      href={streamUrl}
+                                      download={catalog.fileName || 'catalog.pdf'}
+                                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700"
+                                    >
+                                      Download PDF
+                                    </a>
+                                  </>
+                                )}
+                              </div>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3">
@@ -349,12 +425,19 @@ export const AdminPdfArchive = ({
                                 </section>
                               ))
                             )}
-                            {catalog.fileUrl && (
+                            {hasPdfBinary ? (
                               <iframe
-                                src={getAssetUrl(catalog.fileUrl)}
+                                src={streamUrl}
                                 title={catalog.title}
                                 className="h-[70vh] w-full rounded-xl border border-slate-200 bg-white"
                               />
+                            ) : (
+                              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                                <strong>Original PDF binary is not uploaded yet.</strong> Products were extracted earlier,
+                                but the PDF file itself was not saved on the server. Click{' '}
+                                <strong>Upload PDF file</strong> above to attach <strong>{catalog.fileName}</strong>{' '}
+                                without losing any products or discounts.
+                              </div>
                             )}
                           </div>
                         </td>

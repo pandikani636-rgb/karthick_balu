@@ -24,6 +24,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import api, { getAssetUrl } from '../../services/api';
+import { getCatalogStreamUrl } from '../../utils/pdfUploadHelper';
 import { formatCurrency, roundGstAmount, resolveCustomerDiscount } from '../../utils/formatters';
 import { useLanguage } from '../../context/LanguageContext';
 import { useSite } from '../../context/SiteContext';
@@ -433,7 +434,8 @@ export const PdfCatalogViewer = ({
       matchedCatalog ||
       (!brandQuery && !categoryQuery ? filteredCatalogs[0] || available[0] : null);
 
-    const finalUrl = catalog?.fileUrl ? getAssetUrl(catalog.fileUrl) : '';
+    const streamUrl = catalog?._id ? getCatalogStreamUrl(catalog._id, catalog?.fileUrl) : '';
+    const finalUrl = streamUrl || (catalog?.fileUrl ? getAssetUrl(catalog.fileUrl) : '');
     const finalTitle =
       catalog?.title ||
       (brandQuery || categoryQuery ? 'PDF Not Found' : 'PDF Not Found');
@@ -441,6 +443,8 @@ export const PdfCatalogViewer = ({
 
     return {
       url: finalUrl,
+      rawFileUrl: catalog?.fileUrl ? getAssetUrl(catalog.fileUrl) : '',
+      hasPdfFile: Boolean(catalog?.hasPdfFile || catalog?.fileUrl),
       title: finalTitle,
       fileName: finalFileName,
       isBrandSpecific: Boolean(brandQuery || categoryQuery || selectedCatalogId),
@@ -1295,7 +1299,7 @@ export const PdfCatalogViewer = ({
                 </div>
                 {activePdfInfo.url && (
                   <a
-                    href={activePdfInfo.url}
+                    href={getCatalogStreamUrl(activePdfInfo.catalogId, activePdfInfo.rawFileUrl || activePdfInfo.url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-xs inline-flex items-center gap-1.5 transition-all"
@@ -1314,7 +1318,7 @@ export const PdfCatalogViewer = ({
                 ? catalogData.matchedCatalogIds.map(String)
                 : null;
               const sectionPdfs = (availableCatalogs || []).filter((c) => {
-                if (!c?.fileUrl) return false;
+                if (!c?._id && !c?.fileUrl) return false;
                 if (activeBrand === 'ALL' && activeCategory === 'ALL') return true;
                 if (matchedIds && matchedIds.length > 0) return matchedIds.includes(String(c._id));
                 const qB = activeBrand !== 'ALL' ? activeBrand.toLowerCase().trim() : '';
@@ -1755,7 +1759,7 @@ export const PdfCatalogViewer = ({
             {rightViewMode === 'canvas' && (
               !isPdfNotFound && (activePdfInfo.url || activePdfInfo.catalogId) ? (
                 <InteractivePdfDocumentViewer
-                  pdfUrl={activePdfInfo.url}
+                  pdfUrl={activePdfInfo.rawFileUrl || activePdfInfo.url}
                   catalogId={activePdfInfo.catalogId || selectedCatalogId || catalogData?._id || ''}
                   title={activePdfInfo.title}
                   fileName={activePdfInfo.fileName}

@@ -54,6 +54,10 @@ const pdfCatalogSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    gridfsFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      default: null,
+    },
     fileSize: {
       type: Number,
       default: 0,

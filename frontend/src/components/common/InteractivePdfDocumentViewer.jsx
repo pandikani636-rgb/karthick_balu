@@ -11,6 +11,10 @@ import {
   X,
   ShieldCheck,
   MousePointerClick,
+  RefreshCw,
+  Copy,
+  Check,
+  Tag,
 } from 'lucide-react';
 import { Spinner } from './Spinner';
 import { getAssetUrl, API_BASE_URL } from '../../services/api';
@@ -32,16 +36,45 @@ if (typeof window !== 'undefined') {
  */
 const getItemRect = (viewport, item, scale) => {
   try {
+    if (!item?.transform || item.transform.length < 6) return null;
     const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
-    const fontHeight = Math.hypot(tx[2], tx[3]);
+    const fontHeight = Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 10 * scale;
     const x = tx[4];
     const y = tx[5] - fontHeight;
-    const width = (item.width || 0) * scale;
-    const height = Math.max(fontHeight, 10);
+    const rawW = (item.width || 0) * viewport.scale;
+    const fallbackW = Math.max((item.str || '').trim().length * fontHeight * 0.55, 14);
+    const width = Math.max(rawW > 0 ? rawW : fallbackW, 10);
+    const height = Math.max(fontHeight * 1.15, 11);
     return { x, y, width, height };
   } catch (err) {
     return null;
   }
+};
+
+const stripBrandPrefix = (val) =>
+  String(val || '')
+    .toLowerCase()
+    .replace(
+      /^(diamond|jk\s*fenner|fenner|nbc|fag|skf|timken|siemens|pix|abb|crompton|cg|bharat\s+bijlee|bb|shanthi\s+gears|shanthi|vignesh\s+gears|vignesh|ntn)\s+/i,
+      ''
+    )
+    .trim();
+
+const parsePriceToken = (raw) => {
+  const cleaned = String(raw || '')
+    .replace(/[₹$€£,\s]|rs\.?|inr/gi, '')
+    .trim();
+  if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(cleaned)) return 0;
+  const num = parseFloat(cleaned);
+  return Number.isFinite(num) ? num : 0;
+};
+
+const rectsOverlapMostly = (a, b, threshold = 0.65) => {
+  const overlapX = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+  const overlapY = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  const inter = overlapX * overlapY;
+  const areaA = Math.max(1, a.width * a.height);
+  return inter / areaA >= threshold;
 };
 
 /**
@@ -67,6 +100,8 @@ export const InteractivePdfDocumentViewer = ({
   const [numPages, setNumPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [errorTitle, setErrorTitle] = useState('PDF Not Found');
+  const [retryCount, setRetryCount] = useState(0);
 
   // Viewer options
   const [scale, setScale] = useState(1.15);
@@ -74,6 +109,8 @@ export const InteractivePdfDocumentViewer = ({
   const [isSearching, setIsSearching] = useState(false);
   const [matches, setMatches] = useState([]);
   const [currentMatchIdx, setCurrentMatchIdx] = useState(0);
+  const [activeElement, setActiveElement] = useState(null);
+  const [copiedElementKey, setCopiedElementKey] = useState('');
 
   // Page text data cache: { [pageNumber]: { items: Array, text: string } }
   const pageTextDataRef = useRef({});
@@ -95,55 +132,59 @@ export const InteractivePdfDocumentViewer = ({
     pageTextDataRef.current = {};
 
     const loadPdfData = async () => {
-    if (!pdfUrl && !catalogId) {
+      const safePdfUrl = String(pdfUrl || '').trim();
+      if (!safePdfUrl && !catalogId) {
         if (!isCancelled) {
-          setError('PDF Not Found');
+          setErrorTitle('PDF Not Found');
+          setError('No PDF file is linked to this catalog yet. Please upload the PDF file from Admin Panel.');
           setLoading(false);
         }
         return;
       }
 
-      // Build candidate URLs to try in order (prioritize reliable backend streaming endpoint when catalogId is provided)
+      // Build candidate URLs to try in order (always prioritize reliable backend streaming endpoint)
       const candidates = [];
+      const cacheBust = retryCount > 0 ? `?retry=${retryCount}&t=${Date.now()}` : '';
 
       if (catalogId) {
-        candidates.push(`${API_BASE_URL}/pdf-catalog/${catalogId}/file`);
+        candidates.push(`${API_BASE_URL}/pdf-catalog/${catalogId}/file${cacheBust}`);
         if (typeof window !== 'undefined') {
-          candidates.push(`${window.location.origin}/api/v1/pdf-catalog/${catalogId}/file`);
+          candidates.push(`${window.location.origin}/api/v1/pdf-catalog/${catalogId}/file${cacheBust}`);
         }
       }
 
-      if (pdfUrl.startsWith('http://') || pdfUrl.startsWith('https://')) {
-        candidates.push(pdfUrl);
-        if (pdfUrl.includes('/uploads/')) {
-          const uploadFile = pdfUrl.split('/uploads/').pop();
-          if (uploadFile && typeof window !== 'undefined') {
-            candidates.push(`${window.location.origin}/uploads/${uploadFile}`);
-            candidates.push(getAssetUrl(`/uploads/${uploadFile}`));
+      if (safePdfUrl) {
+        if (safePdfUrl.startsWith('http://') || safePdfUrl.startsWith('https://')) {
+          candidates.push(safePdfUrl);
+          if (safePdfUrl.includes('/uploads/')) {
+            const uploadFile = safePdfUrl.split('/uploads/').pop();
+            if (uploadFile && typeof window !== 'undefined') {
+              candidates.push(`${window.location.origin}/uploads/${uploadFile}`);
+              candidates.push(getAssetUrl(`/uploads/${uploadFile}`));
+            }
           }
+        } else if (safePdfUrl.startsWith('/uploads/') || safePdfUrl.includes('uploads/')) {
+          if (typeof window !== 'undefined') {
+            candidates.push(`${window.location.origin}${safePdfUrl.startsWith('/') ? safePdfUrl : `/${safePdfUrl}`}`);
+          }
+          candidates.push(getAssetUrl(safePdfUrl));
+          candidates.push(safePdfUrl);
+        } else {
+          const cleanPath = safePdfUrl.startsWith('/') ? safePdfUrl : `/${safePdfUrl}`;
+          if (typeof window !== 'undefined') {
+            candidates.push(`${window.location.origin}${cleanPath}`);
+          }
+          candidates.push(cleanPath);
+          candidates.push(getAssetUrl(safePdfUrl));
         }
-      } else if (pdfUrl.startsWith('/uploads/') || pdfUrl.includes('uploads/')) {
-        // Uploaded file on backend - prioritize same-origin proxy & backend asset URL
-        if (typeof window !== 'undefined') {
-          candidates.push(`${window.location.origin}${pdfUrl.startsWith('/') ? pdfUrl : `/${pdfUrl}`}`);
-        }
-        candidates.push(getAssetUrl(pdfUrl));
-        candidates.push(pdfUrl);
-      } else {
-        // Static public asset
-        const cleanPath = pdfUrl.startsWith('/') ? pdfUrl : `/${pdfUrl}`;
-        if (typeof window !== 'undefined') {
-          candidates.push(`${window.location.origin}${cleanPath}`);
-        }
-        candidates.push(cleanPath);
-        candidates.push(getAssetUrl(pdfUrl));
       }
 
       let arrayBuffer = null;
       let lastErr = null;
+      let serverMessage = '';
+      let saw404 = false;
 
-      for (const url of candidates) {
-        if (!url) continue;
+      for (const url of [...new Set(candidates.filter(Boolean))]) {
         try {
           const res = await fetch(url, { cache: 'no-cache' });
           if (res.ok) {
@@ -157,6 +198,13 @@ export const InteractivePdfDocumentViewer = ({
                 break;
               }
             }
+          } else {
+            if (res.status === 404) saw404 = true;
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+              const body = await res.json().catch(() => null);
+              if (body?.message && !serverMessage) serverMessage = body.message;
+            }
           }
         } catch (fetchErr) {
           lastErr = fetchErr;
@@ -166,9 +214,20 @@ export const InteractivePdfDocumentViewer = ({
       if (isCancelled) return;
 
       if (!arrayBuffer) {
-        setError(
-          `Unable to load PDF document (${lastErr?.message || 'File not reachable'}). Please check network or click retry.`
-        );
+        if (saw404 && serverMessage) {
+          setErrorTitle('PDF File Not Uploaded Yet');
+          setError(serverMessage);
+        } else if (saw404) {
+          setErrorTitle('PDF Not Found');
+          setError(
+            `The original PDF file "${fileName || title}" is not available on the server yet. Please upload/attach it in Admin PDF Catalog.`
+          );
+        } else {
+          setErrorTitle('Unable to Load PDF');
+          setError(
+            `Unable to load PDF document (${lastErr?.message || 'File not reachable'}). Please check network or click Retry.`
+          );
+        }
         setLoading(false);
         return;
       }
@@ -184,10 +243,12 @@ export const InteractivePdfDocumentViewer = ({
         if (isCancelled) return;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
+        setActiveElement(null);
         setLoading(false);
       } catch (parseErr) {
         if (isCancelled) return;
         console.error('[PDF.js Parse Error]', parseErr);
+        setErrorTitle('Failed to Render PDF');
         setError(`Failed to parse PDF document: ${parseErr.message || 'Corrupted file'}`);
         setLoading(false);
       }
@@ -198,7 +259,7 @@ export const InteractivePdfDocumentViewer = ({
     return () => {
       isCancelled = true;
     };
-  }, [pdfUrl, catalogId]);
+  }, [pdfUrl, catalogId, retryCount]);
 
   // Search across all pages in the PDF document (supports space-less queries like "A18" matching "A 18")
   const performSearch = useCallback(
@@ -336,25 +397,92 @@ export const InteractivePdfDocumentViewer = ({
   // Pre-build O(1) lookup map for availableProducts so multi-thousand-item PDFs match instantaneously
   const productLookupMap = useMemo(() => {
     const map = new Map();
-    const stripPrefix = (val) =>
-      String(val || '')
-        .toLowerCase()
-        .replace(
-          /^(diamond|jk\s*fenner|fenner|nbc|fag|skf|timken|siemens|pix|abb|crompton|cg|bharat\s+bijlee|bb|shanthi\s+gears|shanthi|vignesh\s+gears|vignesh|ntn)\s+/i,
-          ''
-        )
-        .trim();
 
     (availableProducts || []).forEach((prod) => {
       const full = String(prod.partNumber || '').toLowerCase().trim();
-      const stripped = stripPrefix(full);
+      const stripped = stripBrandPrefix(full);
       const compact = stripped.replace(/\s+/g, '');
+      const alpha = alphaNumSearchStr(stripped);
       if (full) map.set(full, prod);
       if (stripped) map.set(stripped, prod);
       if (compact) map.set(compact, prod);
+      if (alpha && alpha.length >= 2) map.set(alpha, prod);
     });
     return map;
   }, [availableProducts]);
+
+  const handleElementInteract = useCallback(
+    (elem) => {
+      if (!elem) return;
+      setActiveElement(elem);
+      setCopiedElementKey('');
+
+      if (elem.matchedProduct && onSelectProduct) {
+        onSelectProduct(elem.matchedProduct);
+        return;
+      }
+      if (elem.lineProduct && onSelectProduct) {
+        onSelectProduct(elem.lineProduct);
+        return;
+      }
+      if (elem.detectedPrice > 0 && elem.text && elem.text.trim().length >= 2 && onSelectProduct) {
+        const effectiveBrand = brandName && brandName !== 'ALL' ? brandName : 'Industrial';
+        const discPct = Number(discountPercentage) || 48;
+        const mrp = elem.detectedPrice;
+        const wholesalePrice = Math.round(mrp * (1 - discPct / 100));
+        const cleanCode = elem.text.trim();
+        onSelectProduct({
+          partNumber: cleanCode.toLowerCase().startsWith(effectiveBrand.toLowerCase())
+            ? cleanCode
+            : `${effectiveBrand} ${cleanCode}`,
+          name: `${effectiveBrand} ${elem.lineText || cleanCode}`.slice(0, 120),
+          brand: effectiveBrand,
+          categoryName: 'Official PDF Catalog Item',
+          dimensions: `Page ${elem.pageNum} • Official ${effectiveBrand} Price Schedule`,
+          mrp,
+          discountPercentage: discPct,
+          wholesalePrice,
+          image:
+            availableProducts[0]?.image ||
+            'https://cobrel.co.za/wp-content/uploads/2019/10/Classical-V-Belts-copy3.png',
+          specifications: `${elem.lineText || cleanCode} • Page ${elem.pageNum}`,
+        });
+      }
+    },
+    [onSelectProduct, brandName, discountPercentage, availableProducts]
+  );
+
+  const handleCopyElementText = useCallback(async (text, key) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedElementKey(key);
+      setTimeout(() => setCopiedElementKey(''), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  }, []);
+
+  const handleSelectActiveElementAsEnquiry = useCallback(() => {
+    if (!activeElement || !onSelectProduct) return;
+    const effectiveBrand = brandName && brandName !== 'ALL' ? brandName : 'Industrial';
+    const discPct = Number(discountPercentage) || 48;
+    const mrp = activeElement.detectedPrice || 0;
+    const wholesalePrice = mrp > 0 ? Math.round(mrp * (1 - discPct / 100)) : 0;
+    onSelectProduct({
+      partNumber: activeElement.text.slice(0, 60),
+      name: `${activeElement.lineText || activeElement.text}`.slice(0, 120),
+      brand: effectiveBrand,
+      categoryName: `PDF Page ${activeElement.pageNum} Selection`,
+      dimensions: `Selected from ${fileName || title} (Page ${activeElement.pageNum})`,
+      mrp,
+      discountPercentage: discPct,
+      wholesalePrice,
+      image:
+        availableProducts[0]?.image ||
+        'https://cobrel.co.za/wp-content/uploads/2019/10/Classical-V-Belts-copy3.png',
+      specifications: `Line Context: ${activeElement.lineText || activeElement.text} • Page ${activeElement.pageNum}`,
+    });
+  }, [activeElement, onSelectProduct, brandName, discountPercentage, fileName, title, availableProducts]);
 
   return (
     <div
@@ -463,10 +591,79 @@ export const InteractivePdfDocumentViewer = ({
 
           <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-800/80 text-amber-300 border border-slate-700 text-[11px] font-bold">
             <MousePointerClick className="w-3.5 h-3.5" />
-            <span>Click any product to select</span>
+            <span>Every element is clickable</span>
           </span>
         </div>
       </div>
+
+      {/* Interactive Clicked Element Inspector Bar (shows context & quick actions for any clicked element) */}
+      {activeElement && (
+        <div className="px-3 sm:px-4 py-2 bg-indigo-950/95 border-b border-indigo-700/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[10px] shrink-0">
+              P.{activeElement.pageNum}
+            </span>
+            <span className="font-bold text-white truncate" title={activeElement.lineText || activeElement.text}>
+              {activeElement.text}
+            </span>
+            {activeElement.matchedProduct || activeElement.lineProduct ? (
+              <span className="text-[10px] font-bold text-emerald-300 bg-emerald-950/70 border border-emerald-500/40 px-2 py-0.5 rounded-full shrink-0">
+                Matched: {(activeElement.matchedProduct || activeElement.lineProduct).partNumber}
+              </span>
+            ) : activeElement.detectedPrice > 0 ? (
+              <span className="text-[10px] font-bold text-amber-300 bg-amber-950/60 border border-amber-500/40 px-2 py-0.5 rounded-full shrink-0">
+                MRP ₹{activeElement.detectedPrice}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setInDocSearch(activeElement.text);
+                if (onSearchChange) onSearchChange(activeElement.text);
+              }}
+              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer"
+              title="Highlight and search this text across the entire PDF & catalog"
+            >
+              <Search className="w-3 h-3" />
+              <span>Find All</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCopyElementText(activeElement.text, activeElement.key)}
+              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[10px] inline-flex items-center gap-1 cursor-pointer"
+              title="Copy clicked text"
+            >
+              {copiedElementKey === activeElement.key ? (
+                <Check className="w-3 h-3 text-emerald-400" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+              <span>{copiedElementKey === activeElement.key ? 'Copied' : 'Copy'}</span>
+            </button>
+            {!(activeElement.matchedProduct || activeElement.lineProduct) && onSelectProduct && (
+              <button
+                type="button"
+                onClick={handleSelectActiveElementAsEnquiry}
+                className="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[10px] inline-flex items-center gap-1 cursor-pointer"
+                title="Load this element into the selection panel for quotation/enquiry"
+              >
+                <Tag className="w-3 h-3" />
+                <span>Select</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setActiveElement(null)}
+              className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              title="Close element bar"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. FULL SCROLLABLE PDF DOCUMENT CONTAINER (Download & right-click save disabled) */}
       <div
@@ -482,12 +679,20 @@ export const InteractivePdfDocumentViewer = ({
             <p className="text-xs text-slate-400">Loading authentic price catalog from Balumuni servers</p>
           </div>
         ) : error ? (
-          <div className="py-20 px-6 max-w-md text-center bg-rose-950/40 border border-rose-800/60 rounded-3xl space-y-4">
+          <div className="py-16 px-6 max-w-md text-center bg-rose-950/40 border border-rose-800/60 rounded-3xl space-y-4">
             <AlertCircle className="w-10 h-10 text-rose-400 mx-auto" />
             <div>
-              <p className="text-sm font-black text-rose-200">PDF Not Found</p>
-              <p className="text-xs text-slate-400 mt-1">{error}</p>
+              <p className="text-sm font-black text-rose-200">{errorTitle}</p>
+              <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{error}</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry Loading PDF</span>
+            </button>
           </div>
         ) : numPages > 0 ? (
           Array.from({ length: numPages }, (_, idx) => idx + 1).map((pageNum) => (
@@ -505,6 +710,8 @@ export const InteractivePdfDocumentViewer = ({
               productLookupMap={productLookupMap}
               selectedProduct={selectedProduct}
               onSelectProduct={onSelectProduct}
+              activeElement={activeElement}
+              onElementClick={handleElementInteract}
               brandName={brandName}
               discountPercentage={discountPercentage}
             />
@@ -551,6 +758,8 @@ const PdfPageRenderer = ({
   productLookupMap,
   selectedProduct = null,
   onSelectProduct,
+  activeElement = null,
+  onElementClick,
   brandName = '',
   discountPercentage = 48,
 }) => {
@@ -564,6 +773,7 @@ const PdfPageRenderer = ({
   const [viewportObj, setViewportObj] = useState(null);
   const [pageMatches, setPageMatches] = useState([]);
   const [productHotspots, setProductHotspots] = useState([]);
+  const [clickableElements, setClickableElements] = useState([]);
 
   // Lazy render using IntersectionObserver for high performance on multi-page catalogs
   useEffect(() => {
@@ -630,16 +840,24 @@ const PdfPageRenderer = ({
         await renderTask.promise;
 
         if (isCancelled) return;
-        setRendered(true);
 
-        // Fetch text content if not already cached
+        // Fetch and cache text content BEFORE marking rendered so all clickable hotspots & elements mount immediately
         if (!pageTextDataRef.current[pageNum]) {
-          const textContent = await page.getTextContent();
-          pageTextDataRef.current[pageNum] = {
-            page,
-            items: textContent.items,
-          };
+          try {
+            const textContent = await page.getTextContent();
+            if (isCancelled) return;
+            pageTextDataRef.current[pageNum] = {
+              page,
+              items: textContent.items,
+            };
+          } catch (textErr) {
+            console.warn(`[Page ${pageNum} Text Content Notice]`, textErr);
+            pageTextDataRef.current[pageNum] = { page, items: [] };
+          }
         }
+
+        if (isCancelled) return;
+        setRendered(true);
       } catch (err) {
         if (!isCancelled && err?.name !== 'RenderingCancelledException') {
           console.error(`[Page ${pageNum} Render Error]`, err);
@@ -730,23 +948,38 @@ const PdfPageRenderer = ({
 
     const lookupProduct = (raw) => {
       if (!productLookupMap || !raw) return null;
-      const clean = String(raw)
-        .toLowerCase()
-        .replace(
-          /^(diamond|jk\s*fenner|fenner|nbc|fag|skf|timken|siemens|pix|abb|crompton|cg|bharat\s+bijlee|bb|shanthi\s+gears|shanthi|vignesh\s+gears|vignesh|ntn)\s+/i,
-          ''
-        )
-        .trim();
+      const lower = String(raw).toLowerCase().trim();
+      const clean = stripBrandPrefix(lower);
       return (
-        productLookupMap.get(String(raw).toLowerCase().trim()) ||
+        productLookupMap.get(lower) ||
         productLookupMap.get(clean) ||
         productLookupMap.get(clean.replace(/\s+/g, '')) ||
+        productLookupMap.get(alphaNumSearchStr(clean)) ||
         null
       );
     };
 
-    lineMap.forEach((lineItems) => {
+    const linePrimaryProductMap = new Map();
+    const lineDetectedPriceMap = new Map();
+    const lineFullTextMap = new Map();
+
+    lineMap.forEach((lineItems, yKey) => {
       lineItems.sort((a, b) => a.transform[4] - b.transform[4]);
+      const fullLineStr = lineItems.map((it) => it.str.trim()).filter(Boolean).join(' ');
+      lineFullTextMap.set(yKey, fullLineStr);
+
+      let linePrice = 0;
+      let lineFirstProd = null;
+      for (let k = 0; k < lineItems.length; k++) {
+        const s = lineItems[k].str.trim();
+        const nextS = lineItems[k + 1]?.str?.trim() || '';
+        const maybeProd = lookupProduct(`${s} ${nextS}`.trim()) || lookupProduct(s);
+        if (maybeProd && !lineFirstProd) lineFirstProd = maybeProd;
+        const pVal = parsePriceToken(s);
+        if (pVal >= 10 && linePrice === 0) linePrice = pVal;
+      }
+      if (lineFirstProd) linePrimaryProductMap.set(yKey, lineFirstProd);
+      if (linePrice > 0) lineDetectedPriceMap.set(yKey, linePrice);
 
       for (let i = 0; i < lineItems.length; i++) {
         const it = lineItems[i];
@@ -775,7 +1008,6 @@ const PdfPageRenderer = ({
         if (matchedInAvail || isBeltCode || isBearingOrChainCode) {
           // Search forward on the same line for adjacent numeric price (comma-aware, bounded column distance)
           let priceItem = null;
-          let lastIdx = i;
           const isFennerOrBelt = /fenner|pix/i.test(brandName || '') || isBeltCode;
           for (let j = i + 1; j < Math.min(i + 5, lineItems.length); j++) {
             const candidate = lineItems[j];
@@ -786,13 +1018,11 @@ const PdfPageRenderer = ({
               const numericVal = parseFloat(cStr.replace(/,/g, ''));
               if (numericVal >= 10) {
                 priceItem = candidate;
-                lastIdx = j;
                 // For Diamond / Bearings / 3-column layouts, first valid MRP after part/dims is the unit MRP
                 if (!isFennerOrBelt) break;
               }
             }
           }
-          if (lastIdx > i) i = lastIdx;
 
           const r1 = getItemRect(viewport, it, scale);
           if (r1) {
@@ -909,12 +1139,69 @@ const PdfPageRenderer = ({
       });
     }
 
+    // 3. Universal Interactive Element Pass: make EVERY remaining text element on this page clickable!
+    const allElements = [];
+    const seenElemKeys = new Set();
+
+    lineMap.forEach((lineItems, yKey) => {
+      const lineText = lineFullTextMap.get(yKey) || '';
+      const lineProduct = linePrimaryProductMap.get(yKey) || null;
+      const detectedPrice = lineDetectedPriceMap.get(yKey) || 0;
+
+      for (let idx = 0; idx < lineItems.length; idx++) {
+        const it = lineItems[idx];
+        const rawText = (it.str || '').trim();
+        if (!rawText) continue;
+
+        const r = getItemRect(viewport, it, scale);
+        if (!r || r.width < 4 || r.height < 4) continue;
+
+        const elemRect = {
+          x: Math.max(0, r.x - 1),
+          y: Math.max(0, r.y - 1),
+          width: Math.max(r.width + 2, 10),
+          height: Math.max(r.height + 2, 12),
+        };
+
+        // Skip only if a higher-priority product hotspot already completely covers this element
+        const coveredByHotspot = hotspots.some((hs) => rectsOverlapMostly(elemRect, hs.rect, 0.7));
+        if (coveredByHotspot) continue;
+
+        const elemKey = `${pageNum}_${Math.round(elemRect.x)}_${Math.round(elemRect.y)}_${rawText.slice(0, 20)}`;
+        if (seenElemKeys.has(elemKey)) continue;
+        seenElemKeys.add(elemKey);
+
+        const nextStr = lineItems[idx + 1]?.str?.trim() || '';
+        const matchedProduct = lookupProduct(`${rawText} ${nextStr}`.trim()) || lookupProduct(rawText);
+
+        // Prefer nearest product on the same line if this token is within the same table cluster
+        let rowProduct = null;
+        if (matchedProduct) {
+          rowProduct = matchedProduct;
+        } else if (lineProduct) {
+          rowProduct = lineProduct;
+        }
+
+        allElements.push({
+          key: elemKey,
+          text: rawText,
+          lineText,
+          pageNum,
+          rect: elemRect,
+          matchedProduct,
+          lineProduct: rowProduct,
+          detectedPrice: parsePriceToken(rawText) >= 10 ? parsePriceToken(rawText) : detectedPrice,
+        });
+      }
+    });
+
     setProductHotspots(hotspots);
+    setClickableElements(allElements);
   }, [rendered, viewportObj, pageNum, scale, searchTerm, matches, availableProducts, productLookupMap, brandName, discountPercentage]);
 
-  // Click on page container to select nearest product cell
+  // Click on page container to select nearest product cell or PDF element
   const handlePageClick = (e) => {
-    if (e.target.closest('[data-hotspot="true"]')) return;
+    if (e.target.closest('[data-hotspot="true"]') || e.target.closest('[data-pdf-element="true"]')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
@@ -929,6 +1216,18 @@ const PdfPageRenderer = ({
 
     if (closest && onSelectProduct) {
       onSelectProduct(closest.product);
+      return;
+    }
+
+    const closestElem = clickableElements.find(
+      (el) =>
+        clickX >= el.rect.x - 6 &&
+        clickX <= el.rect.x + el.rect.width + 6 &&
+        clickY >= el.rect.y - 5 &&
+        clickY <= el.rect.y + el.rect.height + 5
+    );
+    if (closestElem && onElementClick) {
+      onElementClick(closestElem);
     }
   };
 
@@ -955,7 +1254,47 @@ const PdfPageRenderer = ({
         </div>
       )}
 
-      {/* 2. REAL-TIME COLUMN-ACCURATE CLICKABLE PRODUCT HOTSPOTS OVER PDF (Clean, unblemished PDF) */}
+      {/* 2A. UNIVERSAL CLICKABLE ELEMENT LAYER (Every heading, cell, code, spec, price & text in the PDF) */}
+      {rendered && isVisible && clickableElements.length > 0 && (
+        <div className="absolute inset-0 z-[15] pointer-events-none">
+          {clickableElements.map((el) => {
+            const isActive = activeElement?.key === el.key;
+            return (
+              <div
+                key={el.key}
+                data-pdf-element="true"
+                role="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onElementClick) onElementClick(el);
+                }}
+                style={{
+                  position: 'absolute',
+                  left: `${el.rect.x}px`,
+                  top: `${el.rect.y}px`,
+                  width: `${el.rect.width}px`,
+                  height: `${el.rect.height}px`,
+                }}
+                title={
+                  el.matchedProduct
+                    ? `Click to select ${el.matchedProduct.partNumber} (MRP ₹${el.matchedProduct.mrp})`
+                    : el.lineProduct
+                    ? `${el.text} • Click to select ${el.lineProduct.partNumber}`
+                    : `${el.text} (Click to inspect, search, or select)`
+                }
+                className={`pointer-events-auto cursor-pointer rounded-[2px] transition-colors duration-100 ${
+                  isActive
+                    ? 'ring-2 ring-amber-500 bg-amber-400/25 z-25'
+                    : 'hover:ring-1 hover:ring-amber-400/70 hover:bg-amber-300/15'
+                }`}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {/* 2B. REAL-TIME COLUMN-ACCURATE CLICKABLE PRODUCT HOTSPOTS OVER PDF (Clean, unblemished PDF) */}
       {rendered && isVisible && productHotspots.length > 0 && (
         <div className="absolute inset-0 z-20 pointer-events-none">
           {productHotspots.map((hs, idx) => {
@@ -964,6 +1303,9 @@ const PdfPageRenderer = ({
               <div
                 key={`page-${pageNum}-hotspot-${idx}-${hs.product.partNumber}`}
                 data-hotspot="true"
+                role="button"
+                tabIndex={-1}
+                title={`Click to select ${hs.product.partNumber}${hs.product.mrp ? ` • MRP ₹${hs.product.mrp}` : ''}${hs.product.wholesalePrice ? ` • Net ₹${hs.product.wholesalePrice}` : ''}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   if (onSelectProduct) {
@@ -980,7 +1322,7 @@ const PdfPageRenderer = ({
                 className={`pointer-events-auto cursor-pointer rounded transition-colors duration-150 ${
                   isSelected
                     ? 'ring-2 ring-blue-600 bg-blue-500/15 shadow-sm z-30'
-                    : 'hover:ring-1 hover:ring-blue-400/60 hover:bg-blue-400/10 z-10'
+                    : 'hover:ring-1 hover:ring-blue-400/70 hover:bg-blue-400/10 z-10'
                 }`}
               />
             );

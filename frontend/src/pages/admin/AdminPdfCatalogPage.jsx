@@ -27,13 +27,18 @@ import {
   Lock,
   Globe,
 } from 'lucide-react';
-import api, { getAssetUrl } from '../../services/api';
+import api from '../../services/api';
 import { Button } from '../../components/common/Button';
 import { Spinner } from '../../components/common/Spinner';
 import { AdminPdfArchive } from '../../components/admin/AdminPdfArchive';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 import { extractPdfTextInBrowser } from '../../utils/pdfExtractor';
+import {
+  getCatalogStreamUrl,
+  shouldUseChunkedUpload,
+  uploadPdfFileChunked,
+} from '../../utils/pdfUploadHelper';
 
 const FALLBACK_IMAGE = 'https://cobrel.co.za/wp-content/uploads/2019/10/Classical-V-Belts-copy3.png';
 
@@ -90,6 +95,8 @@ export const AdminPdfCatalogPage = () => {
   const [togglingAdminOnlyId, setTogglingAdminOnlyId] = useState(null);
   const [reprocessingId, setReprocessingId] = useState(null);
   const [togglingId, setTogglingId] = useState(null);
+  const [attachingPdfId, setAttachingPdfId] = useState(null);
+  const [attachingProgress, setAttachingProgress] = useState('');
   const [uploadError, setUploadError] = useState('');
 
   // Search across extracted products
@@ -235,131 +242,150 @@ export const AdminPdfCatalogPage = () => {
       ? availableCategories.find((c) => c._id === selectedUploadCategory)
       : null;
 
+    const resetFormAndRefresh = () => {
+      setPdfFiles([]);
+      setCatalogTitle('');
+      setUploadBrand('');
+      setUploadDiscount('48');
+      setUploadIsAdminOnly(activeMainTab === 'ADMIN_ONLY');
+      setSelectedUploadCategory('');
+      setSelectedCatalogFilter('ALL');
+      fetchCatalogs('ALL');
+    };
+
     try {
-      // Always attempt full FormData upload first so the authentic PDF file is preserved and stored on server disk
-      const formData = new FormData();
-      pdfFiles.forEach((file) => {
-        formData.append('pdfs', file);
-      });
+      const hasLargeFile = pdfFiles.some((f) => shouldUseChunkedUpload(f));
 
-      if (catalogTitle && pdfFiles.length === 1) {
-        formData.append('title', catalogTitle);
-      }
-
-      if (catObj) {
-        formData.append('categoryId', catObj._id);
-        formData.append('categoryName', catObj.name);
-      }
-
-      if (uploadBrand) {
-        formData.append('brand', uploadBrand);
-      }
-      if (uploadDiscount) {
-        formData.append('discountPercentage', uploadDiscount);
-      }
-      if (uploadIsAdminOnly) {
-        formData.append('isAdminOnly', 'true');
-        formData.append('fileType', 'internal_doc');
-      } else {
-        formData.append('isAdminOnly', 'false');
-        formData.append('fileType', 'catalog');
-      }
-
-      setUploadProgressText('Uploading & Processing on Server...');
-
-      const res = await api.post('/pdf-catalog/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-
-      if (res.data?.success) {
-        await showSuccessAlert(
-          uploadIsAdminOnly ? 'Admin Only Document Uploaded!' : 'PDF Catalogs Uploaded & Extracted!',
-          uploadIsAdminOnly
-            ? 'This document is marked as Private / Admin Only. It is only accessible to Administrators and hidden from the public products page.'
-            : (res.data.message || 'All uploaded PDF documents have been categorized with internet product images and are now live on the Products page.')
-        );
-        setPdfFiles([]);
-        setCatalogTitle('');
-        setUploadBrand('');
-        setUploadDiscount('48');
-        setUploadIsAdminOnly(activeMainTab === 'ADMIN_ONLY');
-        setSelectedUploadCategory('');
-        setSelectedCatalogFilter('ALL');
-        fetchCatalogs('ALL');
-        return;
-      }
-    } catch (err) {
-      // If standard upload failed with Network Error (e.g. Vercel 413 dropped connection), auto-fallback to client extraction
-      const isNetworkError = !err.response || err.message === 'Network Error' || err.code === 'ERR_NETWORK';
-
-      if (isNetworkError) {
+      // Fast path for small batches (all <= 700KB): single multipart upload
+      if (!hasLargeFile && pdfFiles.length <= 2) {
         try {
-          setUploadProgressText('Retrying with browser-side text extraction...');
-          const clientCatalogs = [];
-
-          for (let i = 0; i < pdfFiles.length; i++) {
-            const file = pdfFiles[i];
-            const extracted = await extractPdfTextInBrowser(file, (percent) => {
-              setUploadProgressText(`Reading PDF ${i + 1}/${pdfFiles.length} (${percent}%)...`);
-            });
-
-            clientCatalogs.push({
-              title: catalogTitle && pdfFiles.length === 1 ? catalogTitle : file.name.replace(/\.pdf$/i, ''),
-              fileName: file.name,
-              fileSize: file.size,
-              extractedText: extracted.text,
-              categoryId: catObj?._id || null,
-              categoryName: catObj?.name || '',
-              brand: uploadBrand || undefined,
-              discountPercentage: uploadDiscount ? Number(uploadDiscount) : 48,
-              isAdminOnly: uploadIsAdminOnly,
-              fileType: uploadIsAdminOnly ? 'internal_doc' : 'catalog',
-            });
+          const formData = new FormData();
+          pdfFiles.forEach((file) => formData.append('pdfs', file));
+          if (catalogTitle && pdfFiles.length === 1) formData.append('title', catalogTitle);
+          if (catObj) {
+            formData.append('categoryId', catObj._id);
+            formData.append('categoryName', catObj.name);
           }
+          if (uploadBrand) formData.append('brand', uploadBrand);
+          if (uploadDiscount) formData.append('discountPercentage', uploadDiscount);
+          formData.append('isAdminOnly', uploadIsAdminOnly ? 'true' : 'false');
+          formData.append('fileType', uploadIsAdminOnly ? 'internal_doc' : 'catalog');
 
-          setUploadProgressText('Importing products to database...');
-          const retryRes = await api.post('/pdf-catalog/upload', {
-            catalogs: clientCatalogs,
-            title: catalogTitle && pdfFiles.length === 1 ? catalogTitle : undefined,
-            categoryId: catObj?._id,
-            categoryName: catObj?.name,
+          setUploadProgressText('Uploading & Storing PDF on Server...');
+          const res = await api.post('/pdf-catalog/upload', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+
+          if (res.data?.success) {
+            await showSuccessAlert(
+              uploadIsAdminOnly ? 'Admin Only Document Uploaded!' : 'PDF Catalogs Uploaded & Extracted!',
+              uploadIsAdminOnly
+                ? 'This document is marked as Private / Admin Only and its full PDF is stored securely.'
+                : (res.data.message || 'All uploaded PDF documents and their complete original PDFs are now live on the Products page.')
+            );
+            resetFormAndRefresh();
+            return;
+          }
+        } catch (directErr) {
+          console.warn('[Direct PDF Upload fallback to chunked upload]', directErr.message);
+        }
+      }
+
+      // Reliable chunked binary upload (512KB chunks): preserves 100% of every PDF even behind 1MB/4.5MB proxies
+      let totalImportedProducts = 0;
+      for (let i = 0; i < pdfFiles.length; i++) {
+        const file = pdfFiles[i];
+        let extractedText = '';
+        try {
+          setUploadProgressText(`Analyzing PDF ${i + 1}/${pdfFiles.length}...`);
+          const extracted = await extractPdfTextInBrowser(file, (percent) => {
+            setUploadProgressText(`Preparing PDF ${i + 1}/${pdfFiles.length} (${percent}%)...`);
+          });
+          extractedText = extracted?.text || '';
+        } catch (extractErr) {
+          console.warn(`[Browser PDF Pre-Extract Notice for ${file.name}]`, extractErr.message);
+        }
+
+        const res = await uploadPdfFileChunked({
+          file,
+          extractedText,
+          metadata: {
+            title: catalogTitle && pdfFiles.length === 1 ? catalogTitle : file.name.replace(/\.pdf$/i, ''),
+            categoryId: catObj?._id || null,
+            categoryName: catObj?.name || '',
             brand: uploadBrand || undefined,
             discountPercentage: uploadDiscount ? Number(uploadDiscount) : 48,
             isAdminOnly: uploadIsAdminOnly,
             fileType: uploadIsAdminOnly ? 'internal_doc' : 'catalog',
-          });
+          },
+          onProgress: (percent) => {
+            setUploadProgressText(`Uploading PDF ${i + 1}/${pdfFiles.length}: ${percent}%`);
+          },
+        });
 
-          if (retryRes.data?.success) {
-            await showSuccessAlert(
-              uploadIsAdminOnly ? 'Admin Only Document Uploaded!' : 'PDF Catalogs Uploaded & Extracted!',
-              uploadIsAdminOnly
-                ? 'This document is marked as Private / Admin Only. It is only accessible to Administrators and hidden from the public products page.'
-                : (retryRes.data.message || 'All uploaded PDF documents have been categorized with internet product images and are now live on the Products page.')
-            );
-            setPdfFiles([]);
-            setCatalogTitle('');
-            setUploadBrand('');
-            setUploadDiscount('48');
-            setUploadIsAdminOnly(activeMainTab === 'ADMIN_ONLY');
-            setSelectedUploadCategory('');
-            setSelectedCatalogFilter('ALL');
-            fetchCatalogs('ALL');
-            return;
-          }
-        } catch (retryErr) {
-          const msg = retryErr.response?.data?.message || retryErr.message || 'PDF extraction failed';
-          setUploadError(msg);
-          showErrorAlert('Upload Error', msg);
-          return;
-        }
+        totalImportedProducts += Number(res.data?.grandTotalProducts || res.data?.data?.totalProducts || 0);
       }
 
-      const msg = err.response?.data?.message || err.message || 'PDF extraction failed';
+      await showSuccessAlert(
+        uploadIsAdminOnly ? 'Admin Only Document Uploaded!' : 'PDF Catalogs Uploaded & Stored!',
+        uploadIsAdminOnly
+          ? 'The complete PDF file is stored securely in the Admin Private Vault.'
+          : `Successfully uploaded & stored ${pdfFiles.length} PDF catalog(s) (${totalImportedProducts} products extracted). All original PDFs are now viewable and interactive on the Products page!`
+      );
+      resetFormAndRefresh();
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'PDF upload failed';
       setUploadError(msg);
       showErrorAlert('Upload Error', msg);
     } finally {
       setUploading(false);
       setUploadProgressText('');
+    }
+  };
+
+  // Attach or replace the full binary PDF file on an existing catalog record without losing its products/discounts
+  const handleAttachPdfFile = async (catalogId, file) => {
+    if (!catalogId || !file) return;
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      showErrorAlert('Invalid File', 'Please select a valid PDF (.pdf) file.');
+      return;
+    }
+
+    setAttachingPdfId(catalogId);
+    setAttachingProgress('Uploading 0%...');
+    try {
+      let res;
+      if (!shouldUseChunkedUpload(file)) {
+        try {
+          const formData = new FormData();
+          formData.append('pdf', file);
+          res = await api.post(`/pdf-catalog/admin/${catalogId}/file`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+        } catch {
+          res = await uploadPdfFileChunked({
+            file,
+            catalogId,
+            onProgress: (pct) => setAttachingProgress(`Uploading ${pct}%...`),
+          });
+        }
+      } else {
+        res = await uploadPdfFileChunked({
+          file,
+          catalogId,
+          onProgress: (pct) => setAttachingProgress(`Uploading ${pct}%...`),
+        });
+      }
+
+      if (res?.data?.success || res?.success) {
+        showToast(res?.data?.message || res?.message || 'PDF file attached successfully!');
+        await fetchCatalogs(selectedCatalogFilter);
+      }
+    } catch (err) {
+      showErrorAlert('Attach PDF Failed', err.response?.data?.message || err.message || 'Could not upload PDF file.');
+    } finally {
+      setAttachingPdfId(null);
+      setAttachingProgress('');
     }
   };
 
@@ -550,6 +576,9 @@ export const AdminPdfCatalogPage = () => {
         onToggleAdminOnly={handleToggleAdminOnly}
         onToggleActive={handleToggleActive}
         onReprocess={handleReprocess}
+        onAttachPdf={handleAttachPdfFile}
+        attachingPdfId={attachingPdfId}
+        attachingProgress={attachingProgress}
         togglingAdminOnlyId={togglingAdminOnlyId}
         togglingId={togglingId}
         reprocessingId={reprocessingId}
@@ -1376,6 +1405,7 @@ export const AdminPdfCatalogPage = () => {
                       type="button"
                       onClick={() =>
                         setPreviewPdfModal({
+                          catalogId: doc._id,
                           url: doc.fileUrl,
                           title: doc.title,
                           fileName: doc.fileName,
@@ -1392,7 +1422,7 @@ export const AdminPdfCatalogPage = () => {
                   {/* Download PDF */}
                   {doc.fileUrl && (
                     <a
-                      href={getAssetUrl(doc.fileUrl)}
+                      href={getCatalogStreamUrl(doc._id, doc.fileUrl)}
                       download={doc.fileName || 'catalog.pdf'}
                       className="p-2 text-slate-500 hover:text-navy hover:bg-slate-100 rounded-xl transition-smooth"
                       title="Download Original PDF"
@@ -1434,7 +1464,7 @@ export const AdminPdfCatalogPage = () => {
               </div>
               <div className="flex items-center gap-2">
                 <a
-                  href={getAssetUrl(previewPdfModal.url)}
+                  href={getCatalogStreamUrl(previewPdfModal.catalogId, previewPdfModal.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-smooth"
@@ -1443,7 +1473,7 @@ export const AdminPdfCatalogPage = () => {
                   <span className="hidden sm:inline">Open in New Tab</span>
                 </a>
                 <a
-                  href={getAssetUrl(previewPdfModal.url)}
+                  href={getCatalogStreamUrl(previewPdfModal.catalogId, previewPdfModal.url)}
                   download={previewPdfModal.fileName || 'catalog.pdf'}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary hover:bg-primary-dark text-white text-xs font-bold transition-smooth"
                 >
@@ -1464,7 +1494,7 @@ export const AdminPdfCatalogPage = () => {
             {/* Modal Body: Embedded PDF iframe */}
             <div className="flex-1 bg-slate-100 p-2 sm:p-4 overflow-hidden">
               <iframe
-                src={getAssetUrl(previewPdfModal.url)}
+                src={getCatalogStreamUrl(previewPdfModal.catalogId, previewPdfModal.url)}
                 title={previewPdfModal.title}
                 className="w-full h-full rounded-2xl border border-slate-300 bg-white shadow-inner"
               />

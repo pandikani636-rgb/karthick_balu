@@ -11,6 +11,9 @@ import {
   updateCatalogDiscount,
   updatePdfCatalogDetails,
   streamPdfCatalogFile,
+  uploadPdfChunk,
+  completeChunkedPdfUpload,
+  attachPdfCatalogFile,
 } from '../controllers/pdfCatalogController.js';
 import { upload } from '../middleware/upload.js';
 import { authenticate, authorize } from '../middleware/auth.js';
@@ -29,6 +32,9 @@ router.get('/:id/file', streamPdfCatalogFile);
 
 // Admin PDF Catalog Management - accepts single or multiple PDF files
 router.post('/upload', authenticate, authorize(ROLES.ADMIN), upload.any(), uploadPdfCatalog);
+router.post('/admin/upload-chunk', authenticate, authorize(ROLES.ADMIN), upload.single('chunk'), uploadPdfChunk);
+router.post('/admin/complete-upload', authenticate, authorize(ROLES.ADMIN), completeChunkedPdfUpload);
+router.post('/admin/:id/file', authenticate, authorize(ROLES.ADMIN), upload.any(), attachPdfCatalogFile);
 router.post('/admin/reprocess/:id', authenticate, authorize(ROLES.ADMIN), reprocessPdfCatalog);
 router.patch('/admin/toggle-active/:id', authenticate, authorize(ROLES.ADMIN), togglePdfCatalogActive);
 router.patch('/admin/toggle-admin-only/:id', authenticate, authorize(ROLES.ADMIN), togglePdfCatalogAdminOnly);
