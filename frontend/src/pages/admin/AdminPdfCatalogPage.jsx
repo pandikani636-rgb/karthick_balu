@@ -104,21 +104,16 @@ export const AdminPdfCatalogPage = () => {
   const [previewPdfModal, setPreviewPdfModal] = useState(null);
   const fileInputRef = useRef(null);
 
-  const fetchCatalogs = async (catalogIdFilter = selectedCatalogFilter) => {
+  const fetchCatalogs = async () => {
     setLoading(true);
     try {
-      const activeParams = catalogIdFilter && catalogIdFilter !== 'ALL' ? { catalogId: catalogIdFilter } : {};
-      const [adminListRes, activeRes, catsRes] = await Promise.all([
+      const [adminListRes, catsRes] = await Promise.all([
         api.get('/pdf-catalog/admin'),
-        api.get('/pdf-catalog', { params: activeParams }),
         api.get('/categories').catch(() => ({ data: { data: [] } })),
       ]);
 
       if (adminListRes.data?.success) {
         setCatalogs(adminListRes.data.data || []);
-      }
-      if (activeRes.data?.success) {
-        setActiveCatalog(activeRes.data.data);
       }
       if (catsRes?.data?.data) {
         setAvailableCategories(catsRes.data.data);
@@ -131,8 +126,8 @@ export const AdminPdfCatalogPage = () => {
   };
 
   useEffect(() => {
-    fetchCatalogs(selectedCatalogFilter);
-  }, [selectedCatalogFilter]);
+    fetchCatalogs();
+  }, []);
 
   const handleCatalogFilterChange = (filterId) => {
     setSelectedCatalogFilter(filterId);
@@ -914,229 +909,6 @@ export const AdminPdfCatalogPage = () => {
           </div>
         </form>
       </div>
-
-      {/* Extracted Categories & Subcategories Hierarchy View (Only shown in Public Catalogs Mode) */}
-      {activeMainTab === 'PUBLIC' && (
-        loading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3 bg-white rounded-3xl border border-slate-200">
-          <Spinner size="lg" />
-          <p className="text-xs text-slate-500 font-medium">Loading catalog data &amp; images...</p>
-        </div>
-      ) : activeCatalog?.categories?.length > 0 ? (
-        <div className="space-y-6">
-          {/* Header & Catalog Source Selector */}
-          <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-              <div>
-                <span className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Live Active Catalog Hierarchy</span>
-                </span>
-                <h3 className="text-lg font-black text-navy mt-0.5">
-                  {activeCatalog.title || 'Official Industrial Master Catalog'}
-                </h3>
-                <p className="text-xs text-secondaryText">
-                  Showing {activeCatalog.totalCategories || activeCatalog.categories.length} Categories •{' '}
-                  {activeCatalog.totalProducts} Extracted Products with Verified Images
-                </p>
-              </div>
-
-              {/* Live Search */}
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Search extracted parts..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Catalog Selector Tabs if multiple catalogs exist */}
-            {catalogs.length > 1 && (
-              <div className="pt-2 border-t border-slate-100 flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
-                <span className="text-xs font-bold text-slate-500 shrink-0 mr-1">Filter Source:</span>
-                <button
-                  type="button"
-                  onClick={() => handleCatalogFilterChange('ALL')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all shrink-0 cursor-pointer ${
-                    selectedCatalogFilter === 'ALL'
-                      ? 'bg-navy text-accent shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  All Catalogs Combined ({totalActiveCatalogsCount} Active)
-                </button>
-                {catalogs.map((c) => (
-                  <button
-                    key={c._id}
-                    type="button"
-                    onClick={() => handleCatalogFilterChange(c._id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                      selectedCatalogFilter === c._id
-                        ? 'bg-primary text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    <span>{c.title}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20">
-                      {c.totalProducts}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Categories Accordion / Display */}
-          <div className="space-y-6">
-            {activeCatalog.categories.map((cat, cIdx) => (
-              <div key={cat._id || cIdx} className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-6">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-3">
-                    {cat.image ? (
-                      <img
-                        src={cat.image}
-                        alt={cat.name}
-                        className="w-12 h-12 rounded-2xl object-contain bg-slate-50 border border-slate-200 p-1"
-                        onError={(e) => {
-                          e.target.onerror = null;
-                          e.target.src = FALLBACK_IMAGE;
-                        }}
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-2xl bg-lightBlue text-primary flex items-center justify-center font-bold">
-                        <Layers className="w-5 h-5" />
-                      </div>
-                    )}
-                    <div>
-                      <h4 className="font-black text-base text-navy">{cat.name}</h4>
-                      <p className="text-xs text-secondaryText">{cat.description}</p>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
-                    {cat.subcategories?.length || 0} Subcategories
-                  </span>
-                </div>
-
-                {/* Subcategories List */}
-                <div className="space-y-6 pl-2 sm:pl-4">
-                  {cat.subcategories?.map((sub, sIdx) => {
-                    // Filter products if search is active
-                    const matchingProducts = (sub.products || []).filter((p) => {
-                      if (!search) return true;
-                      const q = search.toLowerCase();
-                      return (
-                        (p.partNumber && p.partNumber.toLowerCase().includes(q)) ||
-                        (p.name && p.name.toLowerCase().includes(q)) ||
-                        (p.brand && p.brand.toLowerCase().includes(q)) ||
-                        (p.specifications && p.specifications.toLowerCase().includes(q))
-                      );
-                    });
-
-                    if (search && matchingProducts.length === 0) return null;
-
-                    return (
-                      <div key={sub._id || sIdx} className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
-                        <div className="flex justify-between items-center">
-                          <h5 className="font-bold text-xs text-navy uppercase tracking-wider flex items-center gap-2">
-                            {sub.image && (
-                              <img
-                                src={sub.image}
-                                alt={sub.name}
-                                className="w-6 h-6 rounded object-contain bg-white border border-slate-200 inline-block"
-                                onError={(e) => {
-                                  e.target.onerror = null;
-                                  e.target.src = FALLBACK_IMAGE;
-                                }}
-                              />
-                            )}
-                            <span>{sub.name}</span>
-                          </h5>
-                          <span className="text-[11px] font-semibold text-secondaryText">
-                            {matchingProducts.length} Products
-                          </span>
-                        </div>
-
-                        {/* Products Table under this Subcategory */}
-                        <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 shadow-xs">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-100 text-slate-600 font-bold uppercase text-[11px] border-b">
-                              <tr>
-                                <th className="py-2.5 px-3">Image</th>
-                                <th className="py-2.5 px-3">Part #</th>
-                                <th className="py-2.5 px-3">Product Name</th>
-                                <th className="py-2.5 px-3">Brand</th>
-                                <th className="py-2.5 px-3">Specs</th>
-                                <th className="py-2.5 px-3 text-right">List MRP</th>
-                                <th className="py-2.5 px-3 text-center">Discount</th>
-                                <th className="py-2.5 px-3 text-right">Wholesale Rate</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 font-medium">
-                              {matchingProducts.slice(0, 15).map((p, pIdx) => (
-                                <tr key={p._id || pIdx} className="hover:bg-slate-50">
-                                  <td className="py-2 px-3">
-                                    <div className="w-8 h-8 rounded bg-slate-50 border border-slate-200 p-0.5 flex items-center justify-center">
-                                      <img
-                                        src={p.image || sub.image || FALLBACK_IMAGE}
-                                        alt={p.name}
-                                        className="w-full h-full object-contain"
-                                        onError={(e) => {
-                                          e.target.onerror = null;
-                                          e.target.src = FALLBACK_IMAGE;
-                                        }}
-                                      />
-                                    </div>
-                                  </td>
-                                  <td className="py-2.5 px-3 font-mono font-bold text-primary">
-                                    {p.partNumber}
-                                  </td>
-                                  <td className="py-2.5 px-3 font-semibold text-darkText">
-                                    {p.name}
-                                  </td>
-                                  <td className="py-2.5 px-3 font-bold text-navy">
-                                    {p.brand}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-secondaryText text-[11px]">
-                                    {p.specifications || 'Standard IS/ISO'}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-bold text-navy font-mono">
-                                    {formatCurrency(p.mrp)}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-center">
-                                    <span className="px-2 py-0.5 rounded font-black text-[10px] bg-amber-100 text-amber-900">
-                                      {p.discountPercentage}% OFF
-                                    </span>
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-black text-navy text-sm font-mono">
-                                    {formatCurrency(p.wholesalePrice)}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                          {matchingProducts.length > 15 && (
-                            <div className="p-2 text-center text-xs text-slate-400 bg-slate-50 border-t">
-                              + {matchingProducts.length - 15} more parts in this subcategory (viewable on User Products Page)
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="py-16 text-center text-xs text-secondaryText bg-white rounded-3xl border border-slate-200">
-          No PDF catalogs uploaded yet. Upload one or more PDF files above to extract categories and products.
-        </div>
-      ))}
 
       {false && catalogs.length > 0 && (
         <div className={`rounded-3xl p-6 border shadow-xs space-y-4 ${
