@@ -10,27 +10,27 @@ const motorEntrySchema = new mongoose.Schema(
     type: {
       type: String,
       required: [true, 'Motor Type is required'],
-      enum: ['KW', 'HP'],
+      trim: true,
     },
     efficiency: {
       type: String,
       required: [true, 'Motor Efficiency is required'],
-      enum: ['IE2', 'IE3', 'IE4', 'IE5'],
+      trim: true,
     },
     pole: {
       type: String,
       required: [true, 'Motor Pole is required'],
-      enum: ['2', '4', '6', '8'],
+      trim: true,
     },
     rpm: {
       type: String,
       required: [true, 'Motor RPM is required'],
-      enum: ['150', '1000', '1500', '30000'],
+      trim: true,
     },
     material: {
       type: String,
       required: [true, 'Motor Material is required'],
-      enum: ['Cast Iron', 'Aluminium'],
+      trim: true,
     },
     ip: {
       type: String,
@@ -40,7 +40,7 @@ const motorEntrySchema = new mongoose.Schema(
     frame: {
       type: String,
       required: [true, 'Frame type is required'],
-      enum: ['Foot', 'Flange'],
+      trim: true,
     },
     frameLength: {
       type: String,
@@ -56,6 +56,11 @@ const motorEntrySchema = new mongoose.Schema(
       type: Number,
       default: 1,
       min: 1,
+    },
+    companyName: {
+      type: String,
+      trim: true,
+      default: '',
     },
     customerName: {
       type: String,
@@ -83,6 +88,22 @@ const motorEntrySchema = new mongoose.Schema(
       enum: ['new', 'reviewed', 'quoted', 'closed'],
       default: 'new',
       index: true,
+    },
+    linkedEnquiry: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ContactEnquiry',
+      default: null,
+      index: true,
+    },
+    quotationNumber: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    enquiryNumber: {
+      type: String,
+      trim: true,
+      default: '',
     },
     submittedBy: {
       type: mongoose.Schema.Types.ObjectId,

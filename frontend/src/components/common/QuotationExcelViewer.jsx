@@ -40,9 +40,13 @@ export const QuotationExcelViewer = ({
     return `1/${month}/${year}`;
   };
 
+  const createdDt = data.createdAt ? new Date(data.createdAt) : new Date();
+  const padMonth = String(createdDt.getMonth() + 1).padStart(2, '0');
+  const fullYear = String(createdDt.getFullYear());
+  const padSeq = String(data.monthlySequence || 1).padStart(3, '0');
   const enqNo = getEnquiryNo(data);
-  const qtNo = data.quotationNumber || `QT-${enqNo.replace(/\//g, '-')}`;
-  const invNo = data.invoiceNumber || (isInvoiceMode ? `INV-${enqNo.replace(/\//g, '-')}` : '');
+  const qtNo = data.quotationNumber || `QUO-${padSeq}-${padMonth}-${fullYear}`;
+  const invNo = data.invoiceNumber || (isInvoiceMode ? `INV-${padSeq}-${padMonth}-${fullYear}` : '');
   const partyName = data.companyName || data.name || 'Valued Client';
   const partyLocation = data.deliveryLocation || data.address?.city || 'Tamil Nadu';
   const partyContact = [data.phone, data.email].filter(Boolean).join(' | ');

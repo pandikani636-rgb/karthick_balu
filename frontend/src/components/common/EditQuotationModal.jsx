@@ -118,10 +118,12 @@ export const EditQuotationModal = ({
       gstin: partyGstin,
       invoiceNumber: quotation.invoiceNumber || '',
       docDate: toDateInputValue(activeDate || new Date()),
+      quotationNumber: quotation.quotationNumber || '',
       enquiryNumber: getDefaultEnquiryNo(quotation),
       deliveryTerms: quotation.deliveryTerms || 'DOORSTEP TO CLIENT',
       paymentTerms: quotation.paymentTerms || '7 DAYS CREDIT',
       status: quotation.status || 'new',
+      internalNotes: quotation.internalNotes || '',
       deliveryCharge: String(quotation.deliveryCharge ?? 0),
       taxRate: String(quotation.taxRate ?? 18),
       items: existingItems,
@@ -221,11 +223,13 @@ export const EditQuotationModal = ({
         email: formData.email,
         gstin: formData.gstin,
         invoiceNumber: formData.invoiceNumber,
+        quotationNumber: formData.quotationNumber,
         enquiryNumber: formData.enquiryNumber,
         quotationDate: formData.docDate || null,
         deliveryTerms: formData.deliveryTerms,
         paymentTerms: formData.paymentTerms,
         status: formData.status,
+        internalNotes: formData.internalNotes,
         deliveryCharge: deliveryChargeNum,
         taxRate: taxRateNum,
         items: formData.items.map((it) => ({
@@ -265,9 +269,9 @@ export const EditQuotationModal = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`EDIT ${mode === 'invoice' || quotation.invoiceGenerated ? 'INVOICE / QUOTATION' : 'QUOTATION'}: ${formData.enquiryNumber || quotation.quotationNumber || ''}`}
+      title={`EDIT ${mode === 'invoice' || quotation.invoiceGenerated ? 'INVOICE / QUOTATION' : 'QUOTATION'}: ${formData.quotationNumber || formData.enquiryNumber || ''}`}
       maxWidth="max-w-4xl"
-      zIndexClass="z-[70]"
+      zIndexClass="z-[250]"
     >
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         {/* Column 1: Billing Address */}
@@ -401,12 +405,22 @@ export const EditQuotationModal = ({
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="space-y-1">
+              <label className="font-bold text-slate-700">Quotation No.</label>
+              <input
+                type="text"
+                value={formData.quotationNumber}
+                onChange={(e) => setFormData({ ...formData, quotationNumber: e.target.value })}
+                placeholder="e.g. QUO-001-12-2026"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono"
+              />
+            </div>
+            <div className="space-y-1">
               <label className="font-bold text-slate-700">Invoice No.</label>
               <input
                 type="text"
                 value={formData.invoiceNumber}
                 onChange={(e) => setFormData({ ...formData, invoiceNumber: e.target.value })}
-                placeholder="e.g. INV-QT-4-12-26"
+                placeholder="e.g. INV-001-12-2026"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-mono"
               />
             </div>
@@ -461,6 +475,16 @@ export const EditQuotationModal = ({
                 <option value="rejected">Rejected</option>
                 <option value="closed">Closed / Fulfilled</option>
               </select>
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label className="font-bold text-slate-700">Notes / Remarks</label>
+              <input
+                type="text"
+                value={formData.internalNotes}
+                onChange={(e) => setFormData({ ...formData, internalNotes: e.target.value })}
+                placeholder="Optional internal notes or remarks"
+                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl"
+              />
             </div>
           </div>
         </div>

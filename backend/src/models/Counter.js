@@ -33,12 +33,31 @@ export const formatMonthlyDocNumber = (prefix, seq, date = new Date()) => {
  * Quotation (QUO) and Invoice (INV) counters remain independent and reset each month.
  * Optional existsCheck guarantees zero collisions even with legacy documents.
  */
-export const getNextMonthlyNumber = async (prefix, date = new Date(), existsCheck = null) => {
+export const getNextMonthlyNumber = async (prefix, date = new Date(), existsCheck = null, minSeq = 0) => {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const year = String(date.getFullYear());
   const key = `${prefix}_${year}_${month}`;
 
-  for (let attempt = 0; attempt < 50; attempt++) {
+  if (minSeq > 0) {
+    await Counter.findOneAndUpdate(
+      { _id: key, seq: { $lt: minSeq } },
+      { $set: { seq: minSeq } }
+    ).catch(async () => {
+      // Document may not exist yet; create safely below
+    });
+    const existingCounter = await Counter.findById(key);
+    if (!existingCounter) {
+      try {
+        await Counter.create({ _id: key, seq: minSeq });
+      } catch {
+        // Ignore duplicate key race; loop below handles atomic increment
+      }
+    } else if (existingCounter.seq < minSeq) {
+      await Counter.updateOne({ _id: key, seq: { $lt: minSeq } }, { $set: { seq: minSeq } });
+    }
+  }
+
+  for (let attempt = 0; attempt < 200; attempt++) {
     const updated = await Counter.findOneAndUpdate(
       { _id: key },
       { $inc: { seq: 1 } },

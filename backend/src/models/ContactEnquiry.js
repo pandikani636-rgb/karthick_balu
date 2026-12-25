@@ -234,6 +234,16 @@ const contactEnquirySchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    motorEntry: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'MotorEntry',
+      default: null,
+      index: true,
+    },
+    motorDetails: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null,
+    },
     assignedStaff: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

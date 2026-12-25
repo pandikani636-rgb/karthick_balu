@@ -254,21 +254,13 @@ export const AdminInvoicesPage = () => {
     }
   };
 
-  // Format Quotation Number
+  // Format Quotation Number consistently
   const formatQuotationNumber = (q) => {
     if (!q) return 'QUO-001-12-2026';
-    if (q.quotationNumber && /^QUO-/i.test(String(q.quotationNumber).trim())) {
+    if (q.quotationNumber && String(q.quotationNumber).trim()) {
       return String(q.quotationNumber).trim();
     }
     if (q.invoiceGenerated && !q.quotationNumber) return 'Manual Invoice';
-    if (q.quotationNumber) {
-      const cleaned = q.quotationNumber
-        .replace(/^ENQ\s*No:?\s*/i, '')
-        .replace(/^QT[:-]?\s*/i, '')
-        .replace(/\//g, '-')
-        .replace(/^-+/, '');
-      return `QT-${cleaned}`;
-    }
     const seq = q.monthlySequence || 1;
     const d = q.createdAt ? new Date(q.createdAt) : new Date();
     const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -429,10 +421,12 @@ export const AdminInvoicesPage = () => {
                           </span>
                         </td>
 
-                        {/* Customer / Company */}
+                        {/* Customer / Company (Company Name prominently on top, Customer Name below) */}
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-navy text-xs">{q.name || 'Anonymous User'}</span>
+                            <span className="font-black text-navy text-sm leading-tight">
+                              {q.companyName || q.name || 'Anonymous User'}
+                            </span>
                             <span
                               className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${
                                 q.customerType === 'existing'
@@ -443,8 +437,12 @@ export const AdminInvoicesPage = () => {
                               {q.customerType === 'existing' ? 'Existing Customer' : 'New Customer'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-500 truncate max-w-[220px]">
-                            {q.companyName ? `${q.companyName} • ` : ''}
+                          {q.companyName && q.name && (
+                            <p className="text-xs font-semibold text-slate-600 mt-0.5 leading-tight">
+                              {q.name}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-slate-500 truncate max-w-[220px] mt-0.5">
                             {q.phone ? `${q.phone}${q.email ? ' • ' : ''}` : ''}
                             {q.email ? (
                               <a

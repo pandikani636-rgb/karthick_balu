@@ -4,8 +4,29 @@ import { Service } from '../models/Service.js';
 import { User } from '../models/User.js';
 import { ContactEnquiry } from '../models/ContactEnquiry.js';
 import { UserImageUpload } from '../models/UserImageUpload.js';
+import { PurchaseRecord } from '../models/PurchaseRecord.js';
 import { ENQUIRY_STATUS, BOOKING_STATUS, PAYMENT_STATUS, ROLES } from '../config/constants.js';
 import * as XLSX from 'xlsx';
+
+const getIsoWeekRange = (isoWeekStr) => {
+  const m = String(isoWeekStr || '').match(/^(\d{4})-W(\d{2})$/i);
+  if (!m) return null;
+  const year = parseInt(m[1], 10);
+  const week = parseInt(m[2], 10);
+  if (!year || !week || week < 1 || week > 53) return null;
+  // ISO week 1 always contains Jan 4
+  const jan4 = new Date(year, 0, 4);
+  const dayOfWeek = jan4.getDay() || 7; // Mon=1..Sun=7
+  const week1Monday = new Date(jan4);
+  week1Monday.setDate(jan4.getDate() - dayOfWeek + 1);
+  const start = new Date(week1Monday);
+  start.setDate(week1Monday.getDate() + (week - 1) * 7);
+  start.setHours(0, 0, 0, 0);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  end.setHours(23, 59, 59, 999);
+  return { start, end };
+};
 
 export const getDashboardOverview = async (req, res, next) => {
   try {
@@ -397,55 +418,83 @@ export const generateDynamicReport = async (req, res, next) => {
   try {
     const {
       reportType = 'comprehensive',
-      modules = ['orders', 'payments', 'quotations', 'customers', 'uploads'],
+      modules = ['purchases', 'orders', 'payments', 'quotations', 'customers', 'uploads'],
       dateRange = 'all',
+      selectedDate,
+      selectedWeek,
+      selectedMonth,
       startDate,
       endDate,
       status = 'all',
       format = 'json',
     } = req.body;
 
-    // Build Date Filter
+    // Build Date Filter (supports exact Day, Week, Month, Year, Total, and Custom range)
     const dateQuery = {};
+    const purchaseDateQuery = {};
     const now = new Date();
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     let periodLabel = 'Total Report (All Time)';
+    let rangeStart = null;
+    let rangeEnd = null;
 
     if (dateRange === 'daily' || dateRange === 'today') {
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      dateQuery.createdAt = { $gte: todayStart, $lte: todayEnd };
-      periodLabel = `Daily Report (${todayStart.toLocaleDateString('en-IN')})`;
+      const target = selectedDate ? new Date(`${selectedDate}T00:00:00`) : now;
+      if (!Number.isNaN(target.getTime())) {
+        rangeStart = new Date(target.getFullYear(), target.getMonth(), target.getDate(), 0, 0, 0, 0);
+        rangeEnd = new Date(target.getFullYear(), target.getMonth(), target.getDate(), 23, 59, 59, 999);
+        periodLabel = `Daily Report (${rangeStart.toLocaleDateString('en-IN')})`;
+      }
     } else if (dateRange === 'weekly' || dateRange === 'last7days') {
-      const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
-      dateQuery.createdAt = { $gte: weekStart, $lte: todayEnd };
-      periodLabel = `Weekly Report (${weekStart.toLocaleDateString('en-IN')} - ${todayEnd.toLocaleDateString('en-IN')})`;
+      const isoRange = getIsoWeekRange(selectedWeek);
+      if (isoRange) {
+        rangeStart = isoRange.start;
+        rangeEnd = isoRange.end;
+      } else {
+        rangeStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 0, 0, 0, 0);
+        rangeEnd = todayEnd;
+      }
+      periodLabel = `Weekly Report (${rangeStart.toLocaleDateString('en-IN')} - ${rangeEnd.toLocaleDateString('en-IN')})`;
     } else if (dateRange === 'monthly' || dateRange === 'thisMonth') {
-      const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      dateQuery.createdAt = { $gte: monthStart, $lte: todayEnd };
-      periodLabel = `Monthly Report (${now.toLocaleString('en-IN', { month: 'long', year: 'numeric' })})`;
+      const monthMatch = String(selectedMonth || '').match(/^(\d{4})-(\d{2})$/);
+      const yr = monthMatch ? parseInt(monthMatch[1], 10) : now.getFullYear();
+      const mo = monthMatch ? parseInt(monthMatch[2], 10) - 1 : now.getMonth();
+      rangeStart = new Date(yr, mo, 1, 0, 0, 0, 0);
+      rangeEnd = new Date(yr, mo + 1, 0, 23, 59, 59, 999);
+      periodLabel = `Monthly Report (${rangeStart.toLocaleString('en-IN', { month: 'long', year: 'numeric' })})`;
     } else if (dateRange === 'last30days') {
-      const past30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      dateQuery.createdAt = { $gte: past30, $lte: todayEnd };
+      rangeStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      rangeEnd = todayEnd;
       periodLabel = 'Last 30 Days Report';
     } else if (dateRange === 'annually' || dateRange === 'yearly' || dateRange === 'thisYear') {
-      const yearStart = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
-      dateQuery.createdAt = { $gte: yearStart, $lte: todayEnd };
+      rangeStart = new Date(now.getFullYear(), 0, 1, 0, 0, 0, 0);
+      rangeEnd = new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999);
       periodLabel = `Annual Report (${now.getFullYear()})`;
     } else if (dateRange === 'total' || dateRange === 'all') {
       periodLabel = 'Total Report (All Time)';
     } else if (startDate || endDate) {
-      dateQuery.createdAt = {};
       if (startDate) {
-        const start = new Date(startDate);
-        start.setHours(0, 0, 0, 0);
-        dateQuery.createdAt.$gte = start;
+        rangeStart = new Date(startDate);
+        rangeStart.setHours(0, 0, 0, 0);
       }
       if (endDate) {
-        const end = new Date(endDate);
-        end.setHours(23, 59, 59, 999);
-        dateQuery.createdAt.$lte = end;
+        rangeEnd = new Date(endDate);
+        rangeEnd.setHours(23, 59, 59, 999);
       }
       periodLabel = `Custom Report (${startDate || 'Start'} to ${endDate || 'Now'})`;
+    }
+
+    if (rangeStart || rangeEnd) {
+      dateQuery.createdAt = {};
+      purchaseDateQuery.purchaseDate = {};
+      if (rangeStart) {
+        dateQuery.createdAt.$gte = rangeStart;
+        purchaseDateQuery.purchaseDate.$gte = rangeStart;
+      }
+      if (rangeEnd) {
+        dateQuery.createdAt.$lte = rangeEnd;
+        purchaseDateQuery.purchaseDate.$lte = rangeEnd;
+      }
     }
 
     const reportData = {
@@ -455,12 +504,76 @@ export const generateDynamicReport = async (req, res, next) => {
       periodLabel,
       modulesIncluded: modules,
       summary: {},
+      purchases: [],
       orders: [],
       payments: [],
       quotations: [],
       customers: [],
       uploads: [],
     };
+
+    // 0. Purchases Module (Purchase Management Records)
+    if (modules.includes('purchases') || reportType === 'purchases' || reportType === 'comprehensive') {
+      const pQuery = { ...purchaseDateQuery };
+      if (status && status !== 'all') {
+        if (['confirmed', 'completed'].includes(status)) pQuery.paymentStatus = 'Paid';
+        else if (status === 'pending') pQuery.paymentStatus = { $in: ['Pending', 'Partial'] };
+      }
+
+      const purchases = await PurchaseRecord.find(pQuery).sort({ purchaseDate: -1, createdAt: -1 });
+      let grossSpend = 0;
+      let totalDiscount = 0;
+      let totalSpend = 0;
+      let totalQty = 0;
+      let paidAmount = 0;
+      let pendingAmount = 0;
+
+      reportData.purchases = purchases.map((p) => {
+        const qty = Number(p.quantity) || 0;
+        const unitPrice = Number(p.unitPrice) || 0;
+        const gross = Number(p.grossAmount) || qty * unitPrice;
+        const discPct = Number(p.discountPercentage) || 0;
+        const discAmt = Number(p.discountAmount) || 0;
+        const finalAmt = Number(p.totalPrice) || 0;
+
+        totalQty += qty;
+        grossSpend += gross;
+        totalDiscount += discAmt;
+        totalSpend += finalAmt;
+        if (p.paymentStatus === 'Paid') paidAmount += finalAmt;
+        else pendingAmount += finalAmt;
+
+        return {
+          productName: p.productName,
+          companyName: p.companyName || '—',
+          productCategory: p.productCategory || '—',
+          brand: p.brand || '—',
+          partNumber: p.partNumber || '—',
+          quantity: qty,
+          unit: p.unit || 'NOS',
+          unitPrice,
+          grossAmount: gross,
+          discountPercentage: discPct,
+          discountAmount: discAmt,
+          totalPrice: finalAmt,
+          supplierName: p.supplierName || '—',
+          invoiceNumber: p.invoiceNumber || '—',
+          paymentStatus: p.paymentStatus || 'Paid',
+          paymentMode: p.paymentMode || '—',
+          date: (p.purchaseDate || p.createdAt).toISOString().slice(0, 10),
+        };
+      });
+
+      reportData.summary.purchases = {
+        totalRecords: purchases.length,
+        totalQuantity: totalQty,
+        grossSpend: Math.round(grossSpend * 100) / 100,
+        totalDiscount: Math.round(totalDiscount * 100) / 100,
+        totalSpend: Math.round(totalSpend * 100) / 100,
+        paidAmount: Math.round(paidAmount * 100) / 100,
+        pendingAmount: Math.round(pendingAmount * 100) / 100,
+      };
+    }
 
     // 1. Orders & Bookings Module
     if (modules.includes('orders') || reportType === 'orders' || reportType === 'comprehensive') {
@@ -661,6 +774,13 @@ export const generateDynamicReport = async (req, res, next) => {
         ['METRIC', 'VALUE'],
       ];
 
+      if (reportData.summary.purchases) {
+        summaryRows.push(['Total Purchase Entries', reportData.summary.purchases.totalRecords]);
+        summaryRows.push(['Total Purchase Units', reportData.summary.purchases.totalQuantity]);
+        summaryRows.push(['Purchase Gross Spend (INR)', reportData.summary.purchases.grossSpend]);
+        summaryRows.push(['Purchase Discounts (INR)', reportData.summary.purchases.totalDiscount]);
+        summaryRows.push(['Final Purchase Spend (INR)', reportData.summary.purchases.totalSpend]);
+      }
       if (reportData.summary.orders) {
         summaryRows.push(['Total Bookings / Orders', reportData.summary.orders.totalOrders]);
         summaryRows.push(['Confirmed Active Orders', reportData.summary.orders.confirmedOrders]);
@@ -683,6 +803,11 @@ export const generateDynamicReport = async (req, res, next) => {
 
       const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
       XLSX.utils.book_append_sheet(wb, wsSummary, 'Executive Summary');
+
+      if (reportData.purchases.length > 0) {
+        const wsPurchases = XLSX.utils.json_to_sheet(reportData.purchases);
+        XLSX.utils.book_append_sheet(wb, wsPurchases, 'Purchases');
+      }
 
       if (reportData.orders.length > 0) {
         const wsOrders = XLSX.utils.json_to_sheet(reportData.orders);

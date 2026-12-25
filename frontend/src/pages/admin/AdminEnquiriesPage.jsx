@@ -455,7 +455,9 @@ export const AdminEnquiriesPage = () => {
                       <tr key={enq._id} className="hover:bg-slate-50/50">
                         <td className="py-3 px-4 align-top">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <p className="font-bold text-darkText">{enq.name}</p>
+                            <p className="font-black text-navy text-sm leading-tight">
+                              {enq.companyName || enq.name}
+                            </p>
                             <span
                               className={`font-black text-[9px] px-1.5 py-0.5 rounded border uppercase ${typeBadge.className}`}
                             >
@@ -471,6 +473,9 @@ export const AdminEnquiriesPage = () => {
                               {enq.customerType === 'existing' ? 'Existing' : 'New'}
                             </span>
                           </div>
+                          {enq.companyName && enq.name && (
+                            <p className="text-xs font-semibold text-slate-600 mt-0.5 leading-tight">{enq.name}</p>
+                          )}
                           {(enq.enquiryNumber || enq.quotationNumber) && (
                             <p className="text-[10px] font-mono font-bold text-primary mt-0.5">
                               {enq.enquiryNumber ? `Enq: ${enq.enquiryNumber}` : ''}
@@ -487,7 +492,6 @@ export const AdminEnquiriesPage = () => {
                               {enq.email}
                             </a>
                           ) : null}
-                          {enq.companyName && <p className="text-primary font-semibold">{enq.companyName}</p>}
                           {enq.phone && <p className="text-slate-400">{enq.phone}</p>}
                         </td>
 
@@ -496,6 +500,11 @@ export const AdminEnquiriesPage = () => {
                           {enq.partNumber && (
                             <p className="text-[11px] font-mono font-bold text-emerald-700 mt-0.5">
                               Parts: {enq.partNumber} ({enq.quantity || 1} pcs)
+                            </p>
+                          )}
+                          {enq.motorDetails && (
+                            <p className="mt-1 inline-block text-[10px] font-semibold bg-indigo-50 text-indigo-900 border border-indigo-200 rounded px-1.5 py-0.5">
+                              Motor: {[enq.motorDetails.type, enq.motorDetails.efficiency, enq.motorDetails.pole && `${enq.motorDetails.pole}P`, enq.motorDetails.rpm && `${enq.motorDetails.rpm}RPM`, enq.motorDetails.material, enq.motorDetails.ip, enq.motorDetails.frame, enq.motorDetails.frameLength].filter(Boolean).join(' • ')}
                             </p>
                           )}
                           <p className="text-secondaryText line-clamp-2 mt-0.5">{enq.message}</p>
@@ -626,7 +635,12 @@ export const AdminEnquiriesPage = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
                   <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Customer Contact</p>
-                  <p className="font-bold text-sm text-navy">{viewingEnquiry.name}</p>
+                  <p className="font-black text-base text-navy leading-tight">
+                    {viewingEnquiry.companyName || viewingEnquiry.name}
+                  </p>
+                  {viewingEnquiry.companyName && viewingEnquiry.name && (
+                    <p className="font-semibold text-xs text-slate-600">{viewingEnquiry.name}</p>
+                  )}
                   <p className="flex items-center gap-1.5 text-secondaryText">
                     <Mail className="w-3.5 h-3.5 shrink-0" />
                     <a href={`mailto:${viewingEnquiry.email}`} className="text-primary hover:underline font-medium">
@@ -654,6 +668,24 @@ export const AdminEnquiriesPage = () => {
                   </p>
                 </div>
               </div>
+
+              {viewingEnquiry.motorDetails && (
+                <div className="p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-indigo-800">
+                    Motor Specifications
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <div><span className="text-[10px] text-indigo-600 block">Brand</span><strong>{viewingEnquiry.motorDetails.brand || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">Type</span><strong>{viewingEnquiry.motorDetails.type || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">Efficiency</span><strong>{viewingEnquiry.motorDetails.efficiency || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">Pole</span><strong className="font-mono">{viewingEnquiry.motorDetails.pole || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">RPM</span><strong className="font-mono">{viewingEnquiry.motorDetails.rpm || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">Material</span><strong>{viewingEnquiry.motorDetails.material || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">IP</span><strong className="font-mono">{viewingEnquiry.motorDetails.ip || '—'}</strong></div>
+                    <div><span className="text-[10px] text-indigo-600 block">Frame / Length</span><strong>{viewingEnquiry.motorDetails.frame || '—'} / {viewingEnquiry.motorDetails.frameLength || '—'}</strong></div>
+                  </div>
+                </div>
+              )}
 
               {(viewingEnquiry.brand || viewingEnquiry.partNumber || viewingEnquiry.targetPrice > 0) && (
                 <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 grid grid-cols-2 sm:grid-cols-4 gap-3">

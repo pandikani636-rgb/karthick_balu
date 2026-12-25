@@ -13,22 +13,46 @@ import { roundInvoiceAmount } from '../utils/numberUtils.js';
 import { resolveCustomerCategoryDiscount } from '../services/pricingService.js';
 import { ensureCustomerInDirectory } from '../services/customerDirectoryService.js';
 
-const generateUniqueQuotationNumber = async (date = new Date()) => {
-  const { seq, number, month, year } = await getNextMonthlyNumber('QUO', date, async (candidate) =>
-    Boolean(await ContactEnquiry.exists({ quotationNumber: candidate }))
+const getMaxMonthlySequence = async (field, prefix, date = new Date()) => {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = String(date.getFullYear());
+  const regex = new RegExp(`^${prefix}-(\\d+)-${month}-${year}$`, 'i');
+  const docs = await ContactEnquiry.find({ [field]: regex }).select(field).lean();
+  let maxSeq = 0;
+  for (const doc of docs) {
+    const m = String(doc[field] || '').match(regex);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return maxSeq;
+};
+
+export const generateUniqueQuotationNumber = async (date = new Date()) => {
+  const minSeq = await getMaxMonthlySequence('quotationNumber', 'QUO', date);
+  const { seq, number, month, year } = await getNextMonthlyNumber(
+    'QUO',
+    date,
+    async (candidate) => Boolean(await ContactEnquiry.exists({ quotationNumber: candidate })),
+    minSeq
   );
   return { seq, number, month, year };
 };
 
-const generateUniqueInvoiceNumber = async (date = new Date()) => {
-  const { seq, number, month, year } = await getNextMonthlyNumber('INV', date, async (candidate) =>
-    Boolean(await ContactEnquiry.exists({ invoiceNumber: candidate }))
+export const generateUniqueInvoiceNumber = async (date = new Date()) => {
+  const minSeq = await getMaxMonthlySequence('invoiceNumber', 'INV', date);
+  const { seq, number, month, year } = await getNextMonthlyNumber(
+    'INV',
+    date,
+    async (candidate) => Boolean(await ContactEnquiry.exists({ invoiceNumber: candidate })),
+    minSeq
   );
   return { seq, number, month, year };
 };
 
-const buildUniqueEnquiryRef = async (includeQuotation = true) => {
-  const now = new Date();
+export const buildUniqueEnquiryRef = async (includeQuotation = true, date = new Date()) => {
+  const now = date || new Date();
   const month = now.getMonth() + 1;
   const year = String(now.getFullYear()).slice(-2);
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1040,15 +1064,48 @@ export const updateQuotation = async (req, res, next) => {
       const parsedTarget = Number(targetPrice);
       if (Number.isFinite(parsedTarget) && parsedTarget >= 0) enquiry.targetPrice = parsedTarget;
     }
-    if (quotationNumber !== undefined) enquiry.quotationNumber = quotationNumber;
-    if (enquiryNumber !== undefined) enquiry.enquiryNumber = enquiryNumber;
+    if (quotationNumber !== undefined) {
+      const cleanedQNo = String(quotationNumber || '').trim();
+      if (cleanedQNo) {
+        const duplicateQuotation = await ContactEnquiry.exists({
+          _id: { $ne: enquiry._id },
+          quotationNumber: cleanedQNo,
+        });
+        if (duplicateQuotation) {
+          return res.status(400).json({
+            success: false,
+            message: `Quotation Number "${cleanedQNo}" is already used by another quotation. Please enter a unique number.`,
+          });
+        }
+      }
+      enquiry.quotationNumber = cleanedQNo;
+      if (cleanedQNo && !enquiry.hasQuotation) {
+        enquiry.hasQuotation = true;
+        enquiry.quotationDeleted = false;
+      }
+    }
+    if (enquiryNumber !== undefined) enquiry.enquiryNumber = String(enquiryNumber || '').trim();
     if (quotationDate !== undefined) {
       enquiry.quotationDate = quotationDate ? new Date(quotationDate) : null;
     }
     if (invoiceNumber !== undefined) {
-      enquiry.invoiceNumber = invoiceNumber;
-      if (invoiceNumber && !enquiry.invoiceGenerated) {
+      const cleanedInvNo = String(invoiceNumber || '').trim();
+      if (cleanedInvNo) {
+        const duplicateInvoice = await ContactEnquiry.exists({
+          _id: { $ne: enquiry._id },
+          invoiceNumber: cleanedInvNo,
+        });
+        if (duplicateInvoice) {
+          return res.status(400).json({
+            success: false,
+            message: `Invoice Number "${cleanedInvNo}" is already used by another invoice. Please enter a unique number.`,
+          });
+        }
+      }
+      enquiry.invoiceNumber = cleanedInvNo;
+      if (cleanedInvNo && !enquiry.invoiceGenerated) {
         enquiry.invoiceGenerated = true;
+        enquiry.invoiceDeleted = false;
       }
     }
     if (invoiceDate !== undefined) {

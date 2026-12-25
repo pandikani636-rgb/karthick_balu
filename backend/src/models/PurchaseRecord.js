@@ -45,6 +45,22 @@ const purchaseRecordSchema = new mongoose.Schema(
       required: [true, 'Unit Price is required'],
       min: [0, 'Unit Price cannot be negative'],
     },
+    grossAmount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Gross Amount cannot be negative'],
+    },
+    discountPercentage: {
+      type: Number,
+      default: 0,
+      min: [0, 'Discount Percentage cannot be negative'],
+      max: [100, 'Discount Percentage cannot exceed 100'],
+    },
+    discountAmount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Discount Amount cannot be negative'],
+    },
     totalPrice: {
       type: Number,
       required: true,

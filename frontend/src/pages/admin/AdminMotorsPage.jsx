@@ -22,12 +22,12 @@ import { InteractivePdfDocumentViewer } from '../../components/common/Interactiv
 import { formatDate, formatInvoiceCurrency, roundInvoiceAmount } from '../../utils/formatters';
 import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 
-const TYPE_OPTIONS = ['KW', 'HP'];
-const EFFICIENCY_OPTIONS = ['IE2', 'IE3', 'IE4', 'IE5'];
-const POLE_OPTIONS = ['2', '4', '6', '8'];
-const RPM_OPTIONS = ['150', '1000', '1500', '30000'];
-const MATERIAL_OPTIONS = ['Cast Iron', 'Aluminium'];
-const FRAME_OPTIONS = ['Foot', 'Flange'];
+const TYPE_OPTIONS = ['KW', 'HP', 'Others'];
+const EFFICIENCY_OPTIONS = ['IE2', 'IE3', 'IE4', 'IE5', 'Others'];
+const POLE_OPTIONS = ['2', '4', '6', '8', 'Others'];
+const RPM_OPTIONS = ['150', '1000', '1500', '30000', 'Others'];
+const MATERIAL_OPTIONS = ['Cast Iron', 'Aluminium', 'Others'];
+const FRAME_OPTIONS = ['Foot', 'Flange', 'Others'];
 const STATUS_OPTIONS = ['new', 'reviewed', 'quoted', 'closed'];
 
 const createEmptyMotor = () => ({
@@ -42,11 +42,21 @@ const createEmptyMotor = () => ({
   frameLength: '',
   ratingValue: '',
   quantity: '1',
+  companyName: '',
   customerName: '',
   customerPhone: '',
   customerEmail: '',
   notes: '',
   status: 'new',
+});
+
+const createEmptyOthers = () => ({
+  type: '',
+  efficiency: '',
+  pole: '',
+  rpm: '',
+  material: '',
+  frame: '',
 });
 
 const MOTOR_BRAND_KEYWORDS = ['motor', 'siemens', 'crompton', 'cromton', 'abb', 'bharat bijlee', 'bharath bijili', 'bbl'];
@@ -73,6 +83,7 @@ export const AdminMotorsPage = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [formData, setFormData] = useState(createEmptyMotor);
+  const [otherValues, setOtherValues] = useState(createEmptyOthers);
   const [saving, setSaving] = useState(false);
 
   // Motor PDF & Datasheet Integration State (Req 13)
@@ -213,35 +224,69 @@ export const AdminMotorsPage = () => {
   const handleOpenAdd = () => {
     setEditingId(null);
     setFormData(createEmptyMotor());
+    setOtherValues(createEmptyOthers());
     setIsFormOpen(true);
+  };
+
+  const splitPresetOrOther = (val, options, fallback) => {
+    const raw = String(val || '').trim();
+    if (!raw) return { select: fallback, other: '' };
+    const matched = options.find((o) => o !== 'Others' && o.toLowerCase() === raw.toLowerCase());
+    if (matched) return { select: matched, other: '' };
+    return { select: 'Others', other: raw };
   };
 
   const handleOpenEdit = (entry) => {
     setEditingId(entry._id);
     const mat = entry.material || (entry.cast === 'Iron' ? 'Cast Iron' : entry.cast) || 'Cast Iron';
+    const typePair = splitPresetOrOther(entry.type, TYPE_OPTIONS, 'KW');
+    const effPair = splitPresetOrOther(entry.efficiency, EFFICIENCY_OPTIONS, 'IE2');
+    const polePair = splitPresetOrOther(entry.pole, POLE_OPTIONS, '4');
+    const rpmPair = splitPresetOrOther(entry.rpm, RPM_OPTIONS, '1500');
+    const matPair = splitPresetOrOther(mat, MATERIAL_OPTIONS, 'Cast Iron');
+    const framePair = splitPresetOrOther(entry.frame, FRAME_OPTIONS, 'Foot');
+
     setFormData({
       brand: entry.brand || '',
-      type: entry.type || 'KW',
-      efficiency: entry.efficiency || 'IE2',
-      pole: entry.pole || '4',
-      rpm: entry.rpm || '1500',
-      material: MATERIAL_OPTIONS.includes(mat) ? mat : 'Cast Iron',
+      type: typePair.select,
+      efficiency: effPair.select,
+      pole: polePair.select,
+      rpm: rpmPair.select,
+      material: matPair.select,
       ip: entry.ip || '',
-      frame: entry.frame || 'Foot',
+      frame: framePair.select,
       frameLength: entry.frameLength || '',
       ratingValue: entry.ratingValue || '',
       quantity: String(entry.quantity || 1),
+      companyName: entry.companyName || '',
       customerName: entry.customerName || '',
       customerPhone: entry.customerPhone || '',
       customerEmail: entry.customerEmail || '',
       notes: entry.notes || '',
       status: entry.status || 'new',
     });
+    setOtherValues({
+      type: typePair.other,
+      efficiency: effPair.other,
+      pole: polePair.other,
+      rpm: rpmPair.other,
+      material: matPair.other,
+      frame: framePair.other,
+    });
     setIsFormOpen(true);
   };
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const resolveVal = (field) =>
+      formData[field] === 'Others' ? (otherValues[field] || '').trim() : String(formData[field] || '').trim();
+
+    for (const key of ['type', 'efficiency', 'pole', 'rpm', 'material', 'frame']) {
+      if (formData[key] === 'Others' && !(otherValues[key] || '').trim()) {
+        showErrorAlert('Validation Error', `Please enter the custom value for ${key}.`);
+        return;
+      }
+    }
     if (!formData.ip.trim() || !formData.frameLength.trim()) {
       showErrorAlert('Validation Error', 'IP and Frame Length are required.');
       return;
@@ -250,14 +295,20 @@ export const AdminMotorsPage = () => {
     try {
       const payload = {
         ...formData,
+        type: resolveVal('type'),
+        efficiency: resolveVal('efficiency'),
+        pole: resolveVal('pole'),
+        rpm: resolveVal('rpm'),
+        material: resolveVal('material'),
+        frame: resolveVal('frame'),
         quantity: Math.max(1, Number(formData.quantity) || 1),
       };
       if (editingId) {
         await api.put(`/motors/${editingId}`, payload);
-        showSuccessAlert('Motor Updated', 'Motor entry updated successfully.');
+        showSuccessAlert('Motor Updated', 'Motor entry and linked quotation updated successfully.');
       } else {
         await api.post('/motors', payload);
-        showSuccessAlert('Motor Added', 'Motor entry saved successfully.');
+        showSuccessAlert('Motor Added', 'Motor entry saved and synced to Quotations successfully.');
       }
       setIsFormOpen(false);
       fetchEntries();
@@ -515,10 +566,27 @@ export const AdminMotorsPage = () => {
                         <td className="py-3 px-4">{entry.frame}</td>
                         <td className="py-3 px-4 font-mono font-bold text-slate-800">{entry.frameLength}</td>
                         <td className="py-3 px-4">
-                          <p className="font-bold text-slate-800">{entry.customerName || '—'}</p>
+                          {entry.companyName ? (
+                            <>
+                              <p className="font-black text-navy text-sm">{entry.companyName}</p>
+                              <p className="text-xs font-semibold text-slate-600">{entry.customerName || '—'}</p>
+                            </>
+                          ) : (
+                            <p className="font-bold text-slate-800">{entry.customerName || '—'}</p>
+                          )}
                           <p className="text-[11px] text-slate-500">
                             {entry.brand || ''}{entry.brand && entry.customerPhone ? ' • ' : ''}{entry.customerPhone || ''}
                           </p>
+                          {entry.quotationNumber && (
+                            <button
+                              type="button"
+                              onClick={() => navigate('/admin/quotations')}
+                              className="mt-0.5 inline-block text-[10px] font-mono font-bold text-primary bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded hover:bg-blue-100 cursor-pointer"
+                              title="Open in Admin Quotations"
+                            >
+                              {entry.quotationNumber}
+                            </button>
+                          )}
                           {entry.customerEmail && (
                             <a href={`mailto:${entry.customerEmail}`} className="text-[10px] text-primary hover:underline block">
                               {entry.customerEmail}
@@ -735,7 +803,7 @@ export const AdminMotorsPage = () => {
               />
               <input
                 required
-                placeholder="Customer Name *"
+                placeholder="Customer Name"
                 value={customerEnquiryForm.name}
                 onChange={(e) => setCustomerEnquiryForm({ ...customerEnquiryForm, name: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300"
@@ -749,7 +817,7 @@ export const AdminMotorsPage = () => {
               <input
                 type="email"
                 required
-                placeholder="Customer Email *"
+                placeholder="Customer Email"
                 value={customerEnquiryForm.email}
                 onChange={(e) => setCustomerEnquiryForm({ ...customerEnquiryForm, email: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-slate-300"
@@ -799,48 +867,66 @@ export const AdminMotorsPage = () => {
       >
         <form onSubmit={handleSave} className="space-y-4 text-xs text-darkText">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700">Type *</span>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">Type</label>
               <select value={formData.type} onChange={(e) => setFormData({ ...formData, type: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
                 {TYPE_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700">Efficiency *</span>
+              {formData.type === 'Others' && (
+                <input required value={otherValues.type} onChange={(e) => setOtherValues({ ...otherValues, type: e.target.value })} placeholder="Custom Type" className="w-full px-3 py-1.5 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">Efficiency</label>
               <select value={formData.efficiency} onChange={(e) => setFormData({ ...formData, efficiency: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
                 {EFFICIENCY_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700">Pole *</span>
+              {formData.efficiency === 'Others' && (
+                <input required value={otherValues.efficiency} onChange={(e) => setOtherValues({ ...otherValues, efficiency: e.target.value })} placeholder="Custom Efficiency" className="w-full px-3 py-1.5 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">Pole</label>
               <select value={formData.pole} onChange={(e) => setFormData({ ...formData, pole: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
                 {POLE_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700">RPM *</span>
+              {formData.pole === 'Others' && (
+                <input required value={otherValues.pole} onChange={(e) => setOtherValues({ ...otherValues, pole: e.target.value })} placeholder="Custom Pole" className="w-full px-3 py-1.5 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">RPM</label>
               <select value={formData.rpm} onChange={(e) => setFormData({ ...formData, rpm: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
                 {RPM_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700">Material *</span>
+              {formData.rpm === 'Others' && (
+                <input required value={otherValues.rpm} onChange={(e) => setOtherValues({ ...otherValues, rpm: e.target.value })} placeholder="Custom RPM" className="w-full px-3 py-1.5 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold" />
+              )}
+            </div>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">Material</label>
               <select value={formData.material} onChange={(e) => setFormData({ ...formData, material: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
                 {MATERIAL_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            </label>
+              {formData.material === 'Others' && (
+                <input required value={otherValues.material} onChange={(e) => setOtherValues({ ...otherValues, material: e.target.value })} placeholder="Custom Material" className="w-full px-3 py-1.5 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold" />
+              )}
+            </div>
             <label className="space-y-1">
-              <span className="font-bold text-slate-700">IP *</span>
+              <span className="font-bold text-slate-700 block">IP</span>
               <input required value={formData.ip} onChange={(e) => setFormData({ ...formData, ip: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white" />
             </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700">Frame *</span>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">Frame</label>
               <select value={formData.frame} onChange={(e) => setFormData({ ...formData, frame: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold">
                 {FRAME_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
-            </label>
+              {formData.frame === 'Others' && (
+                <input required value={otherValues.frame} onChange={(e) => setOtherValues({ ...otherValues, frame: e.target.value })} placeholder="Custom Frame" className="w-full px-3 py-1.5 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold" />
+              )}
+            </div>
             <label className="space-y-1">
-              <span className="font-bold text-slate-700">Frame Length *</span>
+              <span className="font-bold text-slate-700 block">Frame Length</span>
               <input required value={formData.frameLength} onChange={(e) => setFormData({ ...formData, frameLength: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white" />
             </label>
           </div>
@@ -861,6 +947,10 @@ export const AdminMotorsPage = () => {
               </select>
             </label>
             <label className="space-y-1">
+              <span className="font-bold text-slate-700">Company Name</span>
+              <input value={formData.companyName} onChange={(e) => setFormData({ ...formData, companyName: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white" />
+            </label>
+            <label className="space-y-1">
               <span className="font-bold text-slate-700">Customer Name</span>
               <input value={formData.customerName} onChange={(e) => setFormData({ ...formData, customerName: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white" />
             </label>
@@ -868,7 +958,7 @@ export const AdminMotorsPage = () => {
               <span className="font-bold text-slate-700">Phone</span>
               <input value={formData.customerPhone} onChange={(e) => setFormData({ ...formData, customerPhone: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white" />
             </label>
-            <label className="space-y-1">
+            <label className="space-y-1 sm:col-span-3">
               <span className="font-bold text-slate-700">Email</span>
               <input type="email" value={formData.customerEmail} onChange={(e) => setFormData({ ...formData, customerEmail: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white" />
             </label>
@@ -908,8 +998,10 @@ export const AdminMotorsPage = () => {
               <div><span className="text-slate-500 block">Frame Length</span><strong className="font-mono">{viewingEntry.frameLength}</strong></div>
               <div><span className="text-slate-500 block">Brand</span><strong>{viewingEntry.brand || '—'}</strong></div>
               <div><span className="text-slate-500 block">Quantity</span><strong className="font-mono">{viewingEntry.quantity || 1}</strong></div>
+              <div><span className="text-slate-500 block">Company Name</span><strong className="text-navy">{viewingEntry.companyName || '—'}</strong></div>
               <div><span className="text-slate-500 block">Customer Name</span><strong>{viewingEntry.customerName || '—'}</strong></div>
               <div><span className="text-slate-500 block">Phone</span><strong className="font-mono">{viewingEntry.customerPhone || '—'}</strong></div>
+              <div><span className="text-slate-500 block">Linked Quotation</span><strong className="font-mono text-primary">{viewingEntry.quotationNumber || '—'}</strong></div>
               <div className="col-span-2">
                 <span className="text-slate-500 block">Email</span>
                 {viewingEntry.customerEmail ? (

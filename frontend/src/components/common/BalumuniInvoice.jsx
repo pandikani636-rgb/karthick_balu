@@ -239,9 +239,13 @@ export const BalumuniInvoice = ({
     return `1/${month}/${year}`;
   };
 
+  const createdDt = doc.createdAt ? new Date(doc.createdAt) : new Date();
+  const padMonth = String(createdDt.getMonth() + 1).padStart(2, '0');
+  const fullYear = String(createdDt.getFullYear());
+  const padSeq = String(doc.monthlySequence || 1).padStart(3, '0');
   const formattedEnquiryNo = getEnquiryFormattedNumber(doc);
-  const rawQuotationNumber = doc.quotationNumber || `QT-${formattedEnquiryNo.replace(/\//g, '-')}`;
-  const invoiceNumber = doc.invoiceNumber || (isInvoiceMode ? `INV-${formattedEnquiryNo.replace(/\//g, '-')}` : '');
+  const rawQuotationNumber = doc.quotationNumber || `QUO-${padSeq}-${padMonth}-${fullYear}`;
+  const invoiceNumber = doc.invoiceNumber || (isInvoiceMode ? `INV-${padSeq}-${padMonth}-${fullYear}` : '');
 
   // Extract Customer / Party Info (To)
   const customerName = doc.companyName || doc.name || doc.customer?.name || 'SADHURAGIRI COIL';

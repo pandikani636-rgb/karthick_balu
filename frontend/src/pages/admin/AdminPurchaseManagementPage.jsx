@@ -53,6 +53,7 @@ const createEmptyForm = () => ({
   quantity: '1',
   unit: 'NOS',
   unitPrice: '',
+  discountPercentage: '0',
   supplierName: '',
   supplierPhone: '',
   supplierEmail: '',
@@ -102,11 +103,15 @@ export const AdminPurchaseManagementPage = () => {
     return list;
   }, [dynamicCategories]);
 
-  const computedTotalPrice = useMemo(() => {
+  const { grossAmount, discountAmount, finalTotalPrice } = useMemo(() => {
     const qty = Number(formData.quantity) || 0;
     const price = Number(formData.unitPrice) || 0;
-    return roundInvoiceAmount(qty * price);
-  }, [formData.quantity, formData.unitPrice]);
+    const discPct = Math.max(0, Math.min(100, Number(formData.discountPercentage) || 0));
+    const gross = roundInvoiceAmount(qty * price);
+    const discAmt = roundInvoiceAmount(gross * (discPct / 100));
+    const finalTotal = roundInvoiceAmount(Math.max(0, gross - discAmt));
+    return { grossAmount: gross, discountAmount: discAmt, finalTotalPrice: finalTotal };
+  }, [formData.quantity, formData.unitPrice, formData.discountPercentage]);
 
   const fetchRecords = async () => {
     setLoading(true);
@@ -157,6 +162,7 @@ export const AdminPurchaseManagementPage = () => {
       quantity: String(rec.quantity ?? 1),
       unit: rec.unit || 'NOS',
       unitPrice: String(rec.unitPrice ?? ''),
+      discountPercentage: String(rec.discountPercentage ?? 0),
       supplierName: rec.supplierName || '',
       supplierPhone: rec.supplierPhone || '',
       supplierEmail: rec.supplierEmail || '',
@@ -196,7 +202,10 @@ export const AdminPurchaseManagementPage = () => {
         notificationEmail: (formData.notificationEmail || formData.supplierEmail || '').trim(),
         quantity: Number(formData.quantity),
         unitPrice: Number(formData.unitPrice),
-        totalPrice: computedTotalPrice,
+        discountPercentage: Math.max(0, Math.min(100, Number(formData.discountPercentage) || 0)),
+        grossAmount,
+        discountAmount,
+        totalPrice: finalTotalPrice,
       };
       if (editingId) {
         await api.put(`/purchase-records/${editingId}`, payload);
@@ -374,7 +383,8 @@ export const AdminPurchaseManagementPage = () => {
                   <th className="py-3.5 px-4">Category</th>
                   <th className="py-3.5 px-4 text-center">Qty</th>
                   <th className="py-3.5 px-4 text-right">Unit Price</th>
-                  <th className="py-3.5 px-4 text-right">Total Price</th>
+                  <th className="py-3.5 px-4 text-right">Discount</th>
+                  <th className="py-3.5 px-4 text-right">Final Total</th>
                   <th className="py-3.5 px-4">Supplier</th>
                   <th className="py-3.5 px-4">Invoice / Bill</th>
                   <th className="py-3.5 px-4">Purchase Date</th>
@@ -398,7 +408,15 @@ export const AdminPurchaseManagementPage = () => {
                     <td className="py-3 px-4 text-right font-mono text-slate-700">
                       {formatInvoiceCurrency(rec.unitPrice)}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono font-black text-navy">
+                    <td className="py-3 px-4 text-right font-mono text-amber-800 whitespace-nowrap">
+                      <span className="font-bold">{Number(rec.discountPercentage) || 0}%</span>
+                      {Number(rec.discountAmount) > 0 && (
+                        <span className="block text-[10px] text-amber-700">
+                          -{formatInvoiceCurrency(rec.discountAmount)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono font-black text-emerald-700">
                       {formatInvoiceCurrency(rec.totalPrice)}
                     </td>
                     <td className="py-3 px-4">
@@ -471,7 +489,7 @@ export const AdminPurchaseManagementPage = () => {
             <h4 className="font-black text-navy uppercase tracking-wider text-[11px]">Product Information</h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="space-y-1 sm:col-span-2 lg:col-span-1">
-                <span className="font-bold text-slate-700">Company Name *</span>
+                <span className="font-bold text-slate-700">Company Name</span>
                 <input
                   required
                   value={formData.companyName}
@@ -481,7 +499,7 @@ export const AdminPurchaseManagementPage = () => {
                 />
               </label>
               <label className="space-y-1 sm:col-span-2 lg:col-span-2">
-                <span className="font-bold text-slate-700">Product Name *</span>
+                <span className="font-bold text-slate-700">Product Name</span>
                 <input
                   required
                   value={formData.productName}
@@ -491,7 +509,7 @@ export const AdminPurchaseManagementPage = () => {
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-bold text-slate-700">Product Category *</span>
+                <span className="font-bold text-slate-700">Product Category</span>
                 <select
                   required
                   value={formData.productCategory}
@@ -505,7 +523,7 @@ export const AdminPurchaseManagementPage = () => {
               </label>
               {/^others?$/i.test(formData.productCategory) && (
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="font-bold text-primary">Enter New Category Name *</span>
+                  <span className="font-bold text-primary">Enter New Category Name</span>
                   <input
                     required
                     value={formData.customCategory}
@@ -548,7 +566,7 @@ export const AdminPurchaseManagementPage = () => {
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="font-bold text-slate-700">Quantity *</span>
+                <span className="font-bold text-slate-700">Quantity</span>
                 <input
                   type="number"
                   min="0.01"
@@ -560,7 +578,7 @@ export const AdminPurchaseManagementPage = () => {
                 />
               </label>
               <label className="space-y-1">
-                <span className="font-bold text-slate-700">Unit Price (₹) *</span>
+                <span className="font-bold text-slate-700">Unit Price (₹)</span>
                 <input
                   type="number"
                   min="0"
@@ -571,10 +589,35 @@ export const AdminPurchaseManagementPage = () => {
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono font-bold"
                 />
               </label>
+              <label className="space-y-1">
+                <span className="font-bold text-slate-700">Discount Percentage (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={formData.discountPercentage}
+                  onChange={(e) => setFormData({ ...formData, discountPercentage: e.target.value })}
+                  placeholder="e.g. 10"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono font-bold text-amber-800"
+                />
+              </label>
               <div className="space-y-1">
-                <span className="font-bold text-slate-700 block">Total Price (Auto)</span>
+                <span className="font-bold text-slate-700 block">Gross Subtotal</span>
+                <div className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-slate-100 font-mono font-bold text-slate-800">
+                  {formatInvoiceCurrency(grossAmount)}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="font-bold text-slate-700 block">Discount Amount</span>
+                <div className="w-full px-3 py-2 border border-amber-300 rounded-xl bg-amber-50 font-mono font-bold text-amber-900">
+                  - {formatInvoiceCurrency(discountAmount)}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="font-bold text-slate-700 block">Final Purchase Amount</span>
                 <div className="w-full px-3 py-2 border border-emerald-300 rounded-xl bg-emerald-50 font-mono font-black text-emerald-900">
-                  {formatInvoiceCurrency(computedTotalPrice)}
+                  {formatInvoiceCurrency(finalTotalPrice)}
                 </div>
               </div>
             </div>
@@ -588,7 +631,7 @@ export const AdminPurchaseManagementPage = () => {
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="space-y-1">
-                <span className="font-bold text-slate-700">Supplier Name *</span>
+                <span className="font-bold text-slate-700">Supplier Name</span>
                 <input
                   required
                   value={formData.supplierName}
@@ -650,7 +693,7 @@ export const AdminPurchaseManagementPage = () => {
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="space-y-1">
-                <span className="font-bold text-slate-700">Purchase Date *</span>
+                <span className="font-bold text-slate-700">Purchase Date</span>
                 <input
                   type="date"
                   required
@@ -737,8 +780,10 @@ export const AdminPurchaseManagementPage = () => {
               <div><span className="text-slate-500 block">Part Number</span><strong className="font-mono">{viewingRecord.partNumber || '—'}</strong></div>
               <div><span className="text-slate-500 block">Quantity</span><strong className="font-mono">{viewingRecord.quantity} {viewingRecord.unit}</strong></div>
               <div><span className="text-slate-500 block">Unit Price</span><strong className="font-mono">{formatInvoiceCurrency(viewingRecord.unitPrice)}</strong></div>
+              <div><span className="text-slate-500 block">Gross Subtotal</span><strong className="font-mono">{formatInvoiceCurrency(viewingRecord.grossAmount || roundInvoiceAmount(Number(viewingRecord.quantity) * Number(viewingRecord.unitPrice)))}</strong></div>
+              <div><span className="text-slate-500 block">Discount ({Number(viewingRecord.discountPercentage) || 0}%)</span><strong className="font-mono text-amber-800">- {formatInvoiceCurrency(viewingRecord.discountAmount || 0)}</strong></div>
               <div className="col-span-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center">
-                <span className="font-bold text-emerald-900">Total Price</span>
+                <span className="font-bold text-emerald-900">Final Purchase Amount</span>
                 <strong className="font-mono text-base text-emerald-900">{formatInvoiceCurrency(viewingRecord.totalPrice)}</strong>
               </div>
               <div><span className="text-slate-500 block">Supplier Name</span><strong>{viewingRecord.supplierName}</strong></div>

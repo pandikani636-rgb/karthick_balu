@@ -28,7 +28,7 @@ import {
   roundInvoiceAmount,
   resolveCustomerDiscount,
 } from '../../utils/formatters';
-import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
+import { showSuccessAlert, showErrorAlert, showToast, showConfirmDialog } from '../../utils/alerts';
 
 const MOTOR_OR_ALL_CATEGORIES = [
   'ALL',
@@ -188,7 +188,7 @@ export const AdminManualQuotationPage = () => {
           }
         }
         setCatalogProducts(flat);
-        if (flat.length > 0) setSelectedProduct(flat[0]);
+        setSelectedProduct(null);
       } catch (err) {
         if (!cancelled) {
           console.warn('[Manual Quotation Catalog Fetch]', err.message);
@@ -308,6 +308,25 @@ export const AdminManualQuotationPage = () => {
     showToast(`Added ${key} to quotation builder`);
   };
 
+  // SweetAlert confirmation when clicking a specific PDF item to add to cart
+  const handleConfirmAddFromPdf = async (prod) => {
+    if (!prod) return;
+    const disc = getDiscountForProduct(prod);
+    const mrp = roundInvoiceAmount(Number(prod.mrp) || Number(prod.wholesalePrice) || 0);
+    const rate = roundInvoiceAmount(mrp * (1 - disc / 100));
+    const detailsText = `${prod.partNumber || prod.name}${mrp > 0 ? ` • MRP ₹${mrp.toLocaleString('en-IN')} • Disc ${disc}% • Net ₹${rate.toLocaleString('en-IN')}` : ''}`;
+
+    const confirmed = await showConfirmDialog(
+      'Do you want to add this item to the cart?',
+      detailsText,
+      'Yes, Add to Cart'
+    );
+    if (!confirmed) return;
+
+    setSelectedProduct(prod);
+    setSelectedQty(1);
+    handleAddProductToQuotation(prod, 1);
+  };
   const handleUpdateLineItem = (idx, field, value) => {
     setLineItems((prev) =>
       prev.map((item, i) => {
@@ -511,11 +530,7 @@ export const AdminManualQuotationPage = () => {
                 brandName={activeCatalogMeta.brand || ''}
                 availableProducts={catalogProducts}
                 selectedProduct={selectedProduct}
-                onSelectProduct={(prod) => {
-                  setSelectedProduct(prod);
-                  setSelectedQty(1);
-                  showToast(`Selected ${prod.partNumber || prod.name}`);
-                }}
+                onSelectProduct={handleConfirmAddFromPdf}
                 discountPercentage={
                   selectedCustomerObj
                     ? resolveCustomerDiscount(

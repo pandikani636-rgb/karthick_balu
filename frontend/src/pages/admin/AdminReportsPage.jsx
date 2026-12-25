@@ -14,6 +14,7 @@ import {
   Sparkles,
   ArrowRight,
   TrendingUp,
+  Package,
 } from 'lucide-react';
 import api from '../../services/api';
 import { Button } from '../../components/common/Button';
@@ -23,6 +24,30 @@ import { formatCurrency, formatDate, formatDateTime } from '../../utils/formatte
 import { showSuccessAlert, showErrorAlert, showToast } from '../../utils/alerts';
 import * as XLSX from 'xlsx';
 
+const getTodayInput = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const getCurrentMonthInput = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const getCurrentWeekInput = () => {
+  const d = new Date();
+  const temp = new Date(d.getTime());
+  temp.setHours(0, 0, 0, 0);
+  temp.setDate(temp.getDate() + 3 - ((temp.getDay() + 6) % 7));
+  const week1 = new Date(temp.getFullYear(), 0, 4);
+  const weekNo =
+    1 +
+    Math.round(
+      ((temp.getTime() - week1.getTime()) / 86400000 - 3 + ((week1.getDay() + 6) % 7)) / 7
+    );
+  return `${temp.getFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+};
+
 export const AdminReportsPage = () => {
   const [loading, setLoading] = useState(false);
   const [reportResult, setReportResult] = useState(null);
@@ -31,29 +56,35 @@ export const AdminReportsPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [reportType, setReportType] = useState('comprehensive');
   const [selectedModules, setSelectedModules] = useState([
+    'purchases',
     'orders',
     'payments',
     'quotations',
     'customers',
     'uploads',
   ]);
-  const [dateRange, setDateRange] = useState('total');
+  const [dateRange, setDateRange] = useState('daily');
+  const [selectedDate, setSelectedDate] = useState(getTodayInput);
+  const [selectedWeek, setSelectedWeek] = useState(getCurrentWeekInput);
+  const [selectedMonth, setSelectedMonth] = useState(getCurrentMonthInput);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [exportFormat, setExportFormat] = useState('json');
 
   const PERIOD_OPTIONS = [
-    { id: 'daily', label: 'Daily Report', sub: 'Today' },
-    { id: 'weekly', label: 'Weekly Report', sub: 'Last 7 Days' },
-    { id: 'monthly', label: 'Monthly Report', sub: 'Current Month' },
+    { id: 'daily', label: 'Daily Report', sub: 'Pick a Day' },
+    { id: 'weekly', label: 'Weekly Report', sub: 'Pick a Week' },
+    { id: 'monthly', label: 'Monthly Report', sub: 'Pick a Month' },
     { id: 'annually', label: 'Annual Report', sub: 'Current Year' },
     { id: 'total', label: 'Total Report', sub: 'All Time' },
   ];
 
-  // Initial load
+  // Initial load — open Daily Report for today
   useEffect(() => {
-    handleRunReport('comprehensive', ['orders', 'payments', 'quotations', 'customers', 'uploads'], 'total', 'all');
+    handleRunReport('comprehensive', ['purchases', 'orders', 'payments', 'quotations', 'customers', 'uploads'], 'daily', 'all', {
+      selectedDate: getTodayInput(),
+    });
   }, []);
 
   const handleModuleToggle = (mod) => {
@@ -62,15 +93,19 @@ export const AdminReportsPage = () => {
     );
   };
 
-  const handleRunReport = async (type, mods, range, st) => {
+  const handleRunReport = async (type, mods, range, st, overrides = {}) => {
     setLoading(true);
+    const activeRange = range || dateRange;
     try {
       const res = await api.post('/stats/dynamic-report', {
         reportType: type || reportType,
         modules: mods || selectedModules,
-        dateRange: range || dateRange,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
+        dateRange: activeRange,
+        selectedDate: overrides.selectedDate !== undefined ? overrides.selectedDate : selectedDate,
+        selectedWeek: overrides.selectedWeek !== undefined ? overrides.selectedWeek : selectedWeek,
+        selectedMonth: overrides.selectedMonth !== undefined ? overrides.selectedMonth : selectedMonth,
+        startDate: overrides.startDate !== undefined ? overrides.startDate : startDate || undefined,
+        endDate: overrides.endDate !== undefined ? overrides.endDate : endDate || undefined,
         status: st || statusFilter,
         format: 'json',
       });
@@ -101,6 +136,9 @@ export const AdminReportsPage = () => {
           reportType,
           modules: selectedModules,
           dateRange,
+          selectedDate: selectedDate || undefined,
+          selectedWeek: selectedWeek || undefined,
+          selectedMonth: selectedMonth || undefined,
           startDate: startDate || undefined,
           endDate: endDate || undefined,
           status: statusFilter,
@@ -251,32 +289,99 @@ export const AdminReportsPage = () => {
             </span>
           </button>
         </div>
+
+        {/* Dedicated Date / Week / Month Picker Filter Bar */}
+        {(dateRange === 'daily' || dateRange === 'weekly' || dateRange === 'monthly') && (
+          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3 text-xs">
+            {dateRange === 'daily' && (
+              <label className="flex items-center gap-2 font-bold text-navy">
+                <span>Select Day:</span>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedDate(val);
+                    if (val) handleRunReport(reportType, selectedModules, 'daily', statusFilter, { selectedDate: val });
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 font-mono text-xs"
+                />
+              </label>
+            )}
+            {dateRange === 'weekly' && (
+              <label className="flex items-center gap-2 font-bold text-navy">
+                <span>Select Week:</span>
+                <input
+                  type="week"
+                  value={selectedWeek}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedWeek(val);
+                    if (val) handleRunReport(reportType, selectedModules, 'weekly', statusFilter, { selectedWeek: val });
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 font-mono text-xs"
+                />
+              </label>
+            )}
+            {dateRange === 'monthly' && (
+              <label className="flex items-center gap-2 font-bold text-navy">
+                <span>Select Month:</span>
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedMonth(val);
+                    if (val) handleRunReport(reportType, selectedModules, 'monthly', statusFilter, { selectedMonth: val });
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 font-mono text-xs"
+                />
+              </label>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => handleRunReport(reportType, selectedModules, dateRange, statusFilter)}
+            >
+              Apply Filter
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Verified Financial KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-          <p className="text-xs font-bold text-secondaryText uppercase tracking-wider">Gross Bookings Volume</p>
-          <p className="text-3xl font-black text-navy">{s.orders?.totalOrders || 0}</p>
-          <p className="text-xs text-emerald-600 font-semibold">{s.orders?.confirmedOrders || 0} Confirmed / Settled</p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
+          <p className="text-[11px] font-bold text-secondaryText uppercase tracking-wider">Purchase Spend</p>
+          <p className="text-2xl font-black text-emerald-700 font-mono">{formatCurrency(s.purchases?.totalSpend || 0)}</p>
+          <p className="text-[11px] text-slate-600 font-semibold">
+            {s.purchases?.totalRecords || 0} Purchases • Disc: {formatCurrency(s.purchases?.totalDiscount || 0)}
+          </p>
         </div>
 
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-          <p className="text-xs font-bold text-secondaryText uppercase tracking-wider">Settled Net Revenue</p>
-          <p className="text-3xl font-black text-navy">{formatCurrency(s.financial?.settledRevenue || 0)}</p>
-          <p className="text-xs text-secondaryText">GST 18% Input credit invoices issued</p>
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
+          <p className="text-[11px] font-bold text-secondaryText uppercase tracking-wider">Gross Bookings Volume</p>
+          <p className="text-2xl font-black text-navy">{s.orders?.totalOrders || 0}</p>
+          <p className="text-[11px] text-emerald-600 font-semibold">{s.orders?.confirmedOrders || 0} Confirmed / Settled</p>
         </div>
 
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-          <p className="text-xs font-bold text-secondaryText uppercase tracking-wider">Customer Accounts & Rates</p>
-          <p className="text-3xl font-black text-navy">{s.customers?.totalCustomers || 0}</p>
-          <p className="text-xs text-amber-700 font-semibold">{s.customers?.newUsersOnboardingRate || 0} New User Rate Assigned</p>
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
+          <p className="text-[11px] font-bold text-secondaryText uppercase tracking-wider">Settled Net Revenue</p>
+          <p className="text-2xl font-black text-navy font-mono">{formatCurrency(s.financial?.settledRevenue || 0)}</p>
+          <p className="text-[11px] text-secondaryText">{s.financial?.totalTransactions || 0} Transactions</p>
         </div>
 
-        <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-2">
-          <p className="text-xs font-bold text-secondaryText uppercase tracking-wider">Quotations & Inquiries</p>
-          <p className="text-3xl font-black text-purple-700">{s.quotations?.totalRequests || 0}</p>
-          <p className="text-xs text-purple-800 font-semibold">{s.quotations?.approvedQuotations || 0} Approved Quotations</p>
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
+          <p className="text-[11px] font-bold text-secondaryText uppercase tracking-wider">Customer Accounts</p>
+          <p className="text-2xl font-black text-navy">{s.customers?.totalCustomers || 0}</p>
+          <p className="text-[11px] text-amber-700 font-semibold">{s.customers?.newUsersOnboardingRate || 0} New User Rate</p>
+        </div>
+
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs space-y-2">
+          <p className="text-[11px] font-bold text-secondaryText uppercase tracking-wider">Quotations &amp; Inquiries</p>
+          <p className="text-2xl font-black text-purple-700">{s.quotations?.totalRequests || 0}</p>
+          <p className="text-[11px] text-purple-800 font-semibold">{s.quotations?.approvedQuotations || 0} Approved</p>
         </div>
       </div>
 
@@ -298,7 +403,8 @@ export const AdminReportsPage = () => {
           </div>
 
           {/* Empty state if selected period has 0 records */}
-          {!reportResult.orders?.length &&
+          {!reportResult.purchases?.length &&
+            !reportResult.orders?.length &&
             !reportResult.payments?.length &&
             !reportResult.quotations?.length &&
             !reportResult.customers?.length &&
@@ -308,10 +414,68 @@ export const AdminReportsPage = () => {
                   No records found for {reportResult.periodLabel || 'the selected period'}
                 </p>
                 <p className="text-xs text-slate-500">
-                  Try switching to Weekly, Monthly, Annual, or Total Report to inspect records across a wider timeframe.
+                  Try choosing another day, week, month, or switching to Annual / Total Report to inspect records.
                 </p>
               </div>
             )}
+
+          {/* 0. Purchases & Procurement Ledger */}
+          {reportResult.purchases?.length > 0 && (
+            <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-wrap justify-between items-center gap-2 border-b pb-3">
+                <h3 className="font-bold text-base text-navy flex items-center gap-2">
+                  <Package className="w-5 h-5 text-emerald-600" />
+                  <span>Purchases &amp; Procurement Ledger ({reportResult.purchases.length} Entries)</span>
+                </h3>
+                <div className="text-xs font-mono space-x-3">
+                  <span className="text-slate-600">Gross: {formatCurrency(s.purchases?.grossSpend || 0)}</span>
+                  <span className="text-amber-700 font-bold">Discount: -{formatCurrency(s.purchases?.totalDiscount || 0)}</span>
+                  <span className="text-emerald-700 font-black">Final: {formatCurrency(s.purchases?.totalSpend || 0)}</span>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 font-bold uppercase border-b">
+                    <tr>
+                      <th className="py-2.5 px-3">Date</th>
+                      <th className="py-2.5 px-3">Company / Supplier</th>
+                      <th className="py-2.5 px-3">Product &amp; Category</th>
+                      <th className="py-2.5 px-3">Invoice #</th>
+                      <th className="py-2.5 px-3 text-center">Qty</th>
+                      <th className="py-2.5 px-3 text-right">Unit Price</th>
+                      <th className="py-2.5 px-3 text-right">Discount</th>
+                      <th className="py-2.5 px-3 text-right">Final Amount</th>
+                      <th className="py-2.5 px-3 text-center">Payment</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-medium">
+                    {reportResult.purchases.map((p, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{p.date}</td>
+                        <td className="py-2.5 px-3">
+                          <span className="font-bold text-navy block">{p.companyName}</span>
+                          <span className="text-[11px] text-slate-500">{p.supplierName}</span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="font-semibold text-darkText block">{p.productName}</span>
+                          <span className="text-[10px] text-slate-500">{p.productCategory}{p.brand && p.brand !== '—' ? ` • ${p.brand}` : ''}</span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">{p.invoiceNumber}</td>
+                        <td className="py-2.5 px-3 text-center font-mono">{p.quantity} {p.unit}</td>
+                        <td className="py-2.5 px-3 text-right font-mono">{formatCurrency(p.unitPrice)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono text-amber-800 whitespace-nowrap">
+                          {p.discountPercentage}%{p.discountAmount > 0 ? ` (-${formatCurrency(p.discountAmount)})` : ''}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-700">{formatCurrency(p.totalPrice)}</td>
+                        <td className="py-2.5 px-3 text-center uppercase font-bold text-[10px]">{p.paymentStatus}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* 1. Orders Table (if included) */}
           {reportResult.orders?.length > 0 && (
@@ -561,6 +725,7 @@ export const AdminReportsPage = () => {
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl font-bold bg-slate-50 text-navy"
             >
               <option value="comprehensive">Comprehensive Executive Audit (All Modules Combined)</option>
+              <option value="purchases">Purchases &amp; Procurement Ledger</option>
               <option value="orders">Orders & Bookings Ledger</option>
               <option value="financial">Financial & Revenue Ledger</option>
               <option value="quotations">Quotations & RFQs Pipeline</option>
@@ -576,6 +741,7 @@ export const AdminReportsPage = () => {
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-3 rounded-2xl border">
               {[
+                { id: 'purchases', label: 'Purchase Entries' },
                 { id: 'orders', label: 'Orders & Bookings' },
                 { id: 'payments', label: 'Payments & Revenue' },
                 { id: 'quotations', label: 'Quotations / RFQs' },

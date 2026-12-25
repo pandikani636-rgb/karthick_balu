@@ -6,13 +6,15 @@ import { useAuth } from '../../context/AuthContext';
 import { Button } from '../../components/common/Button';
 import { showSuccessAlert, showErrorAlert } from '../../utils/alerts';
 
-const MOTOR_TYPE_OPTIONS = ['KW', 'HP'];
-const MOTOR_EFFICIENCY_OPTIONS = ['IE2', 'IE3', 'IE4', 'IE5'];
-const MOTOR_POLE_OPTIONS = ['2', '4', '6', '8'];
-const MOTOR_RPM_OPTIONS = ['150', '1000', '1500', '30000'];
-const MOTOR_MATERIAL_OPTIONS = ['Cast Iron', 'Aluminium'];
-const MOTOR_FRAME_OPTIONS = ['Foot', 'Flange'];
-const MOTOR_BRAND_OPTIONS = ['Siemens', 'Crompton', 'ABB', 'Bharat Bijlee', 'Other'];
+const MOTOR_TYPE_OPTIONS = ['KW', 'HP', 'Others'];
+const MOTOR_EFFICIENCY_OPTIONS = ['IE2', 'IE3', 'IE4', 'IE5', 'Others'];
+const MOTOR_POLE_OPTIONS = ['2', '4', '6', '8', 'Others'];
+const MOTOR_RPM_OPTIONS = ['150', '1000', '1500', '30000', 'Others'];
+const MOTOR_MATERIAL_OPTIONS = ['Cast Iron', 'Aluminium', 'Others'];
+const MOTOR_FRAME_OPTIONS = ['Foot', 'Flange', 'Others'];
+const MOTOR_BRAND_OPTIONS = ['Siemens', 'Crompton', 'ABB', 'Bharat Bijlee', 'Others'];
+
+const OTHERS_FIELD_KEYS = ['type', 'efficiency', 'pole', 'rpm', 'material', 'frame', 'brand'];
 
 export const MotorDetailsPage = () => {
   const [searchParams] = useSearchParams();
@@ -30,20 +32,40 @@ export const MotorDetailsPage = () => {
     frameLength: '',
     ratingValue: '',
     quantity: '1',
+    companyName: user?.companyName || '',
     customerName: user?.name || '',
     customerPhone: user?.phone || '',
     customerEmail: user?.email || '',
     notes: '',
   });
 
+  const createInitialOthers = () => ({
+    brand: '',
+    type: '',
+    efficiency: '',
+    pole: '',
+    rpm: '',
+    material: '',
+    frame: '',
+  });
+
   const [formData, setFormData] = useState(() => createInitialForm(searchParams.get('brand') || ''));
+  const [otherValues, setOtherValues] = useState(createInitialOthers);
   const [submitting, setSubmitting] = useState(false);
   const [submittedEntry, setSubmittedEntry] = useState(null);
 
   useEffect(() => {
     const brandParam = searchParams.get('brand');
     if (brandParam) {
-      setFormData((prev) => ({ ...prev, brand: brandParam }));
+      const matchedPreset = MOTOR_BRAND_OPTIONS.find(
+        (opt) => opt !== 'Others' && opt.toLowerCase() === brandParam.toLowerCase()
+      );
+      if (matchedPreset) {
+        setFormData((prev) => ({ ...prev, brand: matchedPreset }));
+      } else {
+        setFormData((prev) => ({ ...prev, brand: 'Others' }));
+        setOtherValues((prev) => ({ ...prev, brand: brandParam }));
+      }
     }
   }, [searchParams]);
 
@@ -52,13 +74,36 @@ export const MotorDetailsPage = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  const handleOtherChange = (field, value) => {
+    setOtherValues((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const resolveFieldValue = (field) => {
+    if (OTHERS_FIELD_KEYS.includes(field) && formData[field] === 'Others') {
+      return (otherValues[field] || '').trim();
+    }
+    return String(formData[field] || '').trim();
+  };
+
   const handleReset = () => {
     setFormData(createInitialForm(searchParams.get('brand') || ''));
+    setOtherValues(createInitialOthers());
     setSubmittedEntry(null);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    for (const key of ['type', 'efficiency', 'pole', 'rpm', 'material', 'frame']) {
+      if (formData[key] === 'Others' && !(otherValues[key] || '').trim()) {
+        showErrorAlert('Validation Error', `Please specify your custom value for ${key}.`);
+        return;
+      }
+    }
+    if (formData.brand === 'Others' && !(otherValues.brand || '').trim()) {
+      showErrorAlert('Validation Error', 'Please enter the brand name when "Others" is selected.');
+      return;
+    }
     if (!formData.ip.trim()) {
       showErrorAlert('Validation Error', 'Please enter the IP value manually.');
       return;
@@ -70,17 +115,27 @@ export const MotorDetailsPage = () => {
 
     setSubmitting(true);
     try {
-      const res = await api.post('/motors', {
+      const payload = {
         ...formData,
+        type: resolveFieldValue('type'),
+        efficiency: resolveFieldValue('efficiency'),
+        pole: resolveFieldValue('pole'),
+        rpm: resolveFieldValue('rpm'),
+        material: resolveFieldValue('material'),
+        frame: resolveFieldValue('frame'),
+        brand: resolveFieldValue('brand'),
         ip: formData.ip.trim(),
         frameLength: formData.frameLength.trim(),
         quantity: Number(formData.quantity) || 1,
-      });
+      };
+      const res = await api.post('/motors', payload);
       if (res.data?.success) {
         setSubmittedEntry(res.data.data);
         showSuccessAlert(
           'Motor Details Submitted!',
-          'Your motor specifications have been saved and sent to the Admin Panel under the Motor section.'
+          res.data.data?.quotationNumber
+            ? `Your motor specifications have been saved and synced to Quotations (${res.data.data.quotationNumber}).`
+            : 'Your motor specifications have been saved and sent to the Admin Panel under the Motor section and Quotations.'
         );
       }
     } catch (err) {
@@ -106,7 +161,7 @@ export const MotorDetailsPage = () => {
               Motor Details Form
             </h1>
             <p className="text-xs sm:text-sm text-blue-100 mt-1">
-              Select or enter your exact motor specifications below. All submissions are saved directly to our Admin Motor section for review and quotation.
+              Select or enter your exact motor specifications below. All submissions are saved directly to our Admin Motor section and Quotation desk for review.
             </p>
           </div>
         </div>
@@ -118,8 +173,12 @@ export const MotorDetailsPage = () => {
           <div className="flex items-start gap-3">
             <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0 mt-0.5" />
             <div className="text-xs sm:text-sm text-emerald-950">
-              <p className="font-black">Motor details saved successfully!</p>
+              <p className="font-black">
+                Motor details saved successfully!
+                {submittedEntry.quotationNumber ? ` (Ref: ${submittedEntry.quotationNumber})` : ''}
+              </p>
               <p className="mt-0.5 font-medium">
+                {submittedEntry.brand ? `${submittedEntry.brand} • ` : ''}
                 {submittedEntry.type} • {submittedEntry.efficiency} • {submittedEntry.pole} Pole • {submittedEntry.rpm} RPM • {submittedEntry.material || submittedEntry.cast} • IP: {submittedEntry.ip} • {submittedEntry.frame} Frame ({submittedEntry.frameLength})
               </p>
             </div>
@@ -138,17 +197,17 @@ export const MotorDetailsPage = () => {
       >
         <div className="border-b border-slate-100 pb-3">
           <h2 className="text-lg font-black text-navy uppercase tracking-wide">
-            Required Motor Specifications
+            Motor Specifications
           </h2>
           <p className="text-xs text-secondaryText mt-0.5">
-            Fill in all 8 required motor parameters below.
+            Fill in the motor parameters below. Choose &ldquo;Others&rdquo; in any dropdown to enter a custom value.
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           {/* 1. Type */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">1. Type *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">1. Type</label>
             <select
               name="type"
               required
@@ -160,11 +219,21 @@ export const MotorDetailsPage = () => {
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
-          </label>
+            {formData.type === 'Others' && (
+              <input
+                type="text"
+                required
+                value={otherValues.type}
+                onChange={(e) => handleOtherChange('type', e.target.value)}
+                placeholder="Enter custom Type"
+                className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            )}
+          </div>
 
           {/* 2. Efficiency */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">2. Efficiency *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">2. Efficiency</label>
             <select
               name="efficiency"
               required
@@ -176,11 +245,21 @@ export const MotorDetailsPage = () => {
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
-          </label>
+            {formData.efficiency === 'Others' && (
+              <input
+                type="text"
+                required
+                value={otherValues.efficiency}
+                onChange={(e) => handleOtherChange('efficiency', e.target.value)}
+                placeholder="Enter custom Efficiency"
+                className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            )}
+          </div>
 
           {/* 3. Pole */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">3. Pole *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">3. Pole</label>
             <select
               name="pole"
               required
@@ -192,11 +271,21 @@ export const MotorDetailsPage = () => {
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
-          </label>
+            {formData.pole === 'Others' && (
+              <input
+                type="text"
+                required
+                value={otherValues.pole}
+                onChange={(e) => handleOtherChange('pole', e.target.value)}
+                placeholder="Enter custom Pole"
+                className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            )}
+          </div>
 
           {/* 4. RPM */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">4. RPM *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">4. RPM</label>
             <select
               name="rpm"
               required
@@ -208,11 +297,21 @@ export const MotorDetailsPage = () => {
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
-          </label>
+            {formData.rpm === 'Others' && (
+              <input
+                type="text"
+                required
+                value={otherValues.rpm}
+                onChange={(e) => handleOtherChange('rpm', e.target.value)}
+                placeholder="Enter custom RPM"
+                className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            )}
+          </div>
 
           {/* 5. Material */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">5. Material *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">5. Material</label>
             <select
               name="material"
               required
@@ -224,11 +323,21 @@ export const MotorDetailsPage = () => {
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
-          </label>
+            {formData.material === 'Others' && (
+              <input
+                type="text"
+                required
+                value={otherValues.material}
+                onChange={(e) => handleOtherChange('material', e.target.value)}
+                placeholder="Enter custom Material"
+                className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            )}
+          </div>
 
           {/* 6. IP (Manual text input) */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">6. IP *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">6. IP</label>
             <input
               type="text"
               name="ip"
@@ -238,11 +347,11 @@ export const MotorDetailsPage = () => {
               placeholder="e.g. IP55"
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
             />
-          </label>
+          </div>
 
           {/* 7. Frame */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">7. Frame *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">7. Frame</label>
             <select
               name="frame"
               required
@@ -254,11 +363,21 @@ export const MotorDetailsPage = () => {
                 <option key={opt} value={opt}>{opt}</option>
               ))}
             </select>
-          </label>
+            {formData.frame === 'Others' && (
+              <input
+                type="text"
+                required
+                value={otherValues.frame}
+                onChange={(e) => handleOtherChange('frame', e.target.value)}
+                placeholder="Enter custom Frame"
+                className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            )}
+          </div>
 
           {/* 8. Frame Length (Manual text input) */}
-          <label className="space-y-1.5">
-            <span className="font-bold text-slate-800 block">8. Frame Length *</span>
+          <div className="space-y-1.5">
+            <label className="font-bold text-slate-800 block">8. Frame Length</label>
             <input
               type="text"
               name="frameLength"
@@ -268,20 +387,20 @@ export const MotorDetailsPage = () => {
               placeholder="e.g. 132M / 160L"
               className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
             />
-          </label>
+          </div>
         </div>
 
         {/* Optional Details */}
         <div className="pt-4 border-t border-slate-100 space-y-4">
           <div>
             <h3 className="text-sm font-black text-navy uppercase tracking-wide">
-              Additional &amp; Contact Details (Optional)
+              Additional &amp; Contact Details
             </h3>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            <label className="space-y-1">
-              <span className="font-bold text-slate-700 block">Preferred Brand</span>
+            <div className="space-y-1">
+              <label className="font-bold text-slate-700 block">Preferred Brand</label>
               <select
                 name="brand"
                 value={formData.brand}
@@ -293,16 +412,28 @@ export const MotorDetailsPage = () => {
                   <option key={b} value={b}>{b}</option>
                 ))}
               </select>
-            </label>
+              {formData.brand === 'Others' && (
+                <input
+                  type="text"
+                  required
+                  value={otherValues.brand}
+                  onChange={(e) => handleOtherChange('brand', e.target.value)}
+                  placeholder="Enter custom Brand"
+                  className="w-full px-3.5 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold text-navy focus:outline-none focus:ring-2 focus:ring-primary"
+                />
+              )}
+            </div>
 
             <label className="space-y-1">
-              <span className="font-bold text-slate-700 block">Power Rating ({formData.type})</span>
+              <span className="font-bold text-slate-700 block">
+                Power Rating ({resolveFieldValue('type') || 'KW/HP'})
+              </span>
               <input
                 type="text"
                 name="ratingValue"
                 value={formData.ratingValue}
                 onChange={handleChange}
-                placeholder={`e.g. 7.5 ${formData.type}`}
+                placeholder={`e.g. 7.5 ${resolveFieldValue('type') || 'KW'}`}
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white"
               />
             </label>
@@ -320,13 +451,25 @@ export const MotorDetailsPage = () => {
             </label>
 
             <label className="space-y-1">
+              <span className="font-bold text-slate-700 block">Company Name</span>
+              <input
+                type="text"
+                name="companyName"
+                value={formData.companyName}
+                onChange={handleChange}
+                placeholder="Company / Mill name"
+                className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white"
+              />
+            </label>
+
+            <label className="space-y-1">
               <span className="font-bold text-slate-700 block">Your Name</span>
               <input
                 type="text"
                 name="customerName"
                 value={formData.customerName}
                 onChange={handleChange}
-                placeholder="Full name / Company"
+                placeholder="Full name"
                 className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white"
               />
             </label>
@@ -343,7 +486,7 @@ export const MotorDetailsPage = () => {
               />
             </label>
 
-            <label className="space-y-1">
+            <label className="space-y-1 sm:col-span-2 lg:col-span-3">
               <span className="font-bold text-slate-700 block">Email Address</span>
               <input
                 type="email"

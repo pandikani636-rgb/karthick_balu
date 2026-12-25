@@ -65,6 +65,12 @@ export const getPurchaseRecords = async (req, res, next) => {
       .limit(Number(limit) || 200);
 
     const totalSpend = roundInvoiceAmount(records.reduce((sum, r) => sum + (Number(r.totalPrice) || 0), 0));
+    const totalGrossSpend = roundInvoiceAmount(
+      records.reduce((sum, r) => sum + (Number(r.grossAmount) || Number(r.totalPrice) || 0), 0)
+    );
+    const totalDiscount = roundInvoiceAmount(
+      records.reduce((sum, r) => sum + (Number(r.discountAmount) || 0), 0)
+    );
     const totalQuantity = records.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
 
     res.json({
@@ -72,6 +78,8 @@ export const getPurchaseRecords = async (req, res, next) => {
       data: records,
       summary: {
         totalRecords: records.length,
+        totalGrossSpend,
+        totalDiscount,
         totalSpend,
         totalQuantity,
       },
@@ -93,6 +101,7 @@ export const createPurchaseRecord = async (req, res, next) => {
       quantity,
       unit = 'NOS',
       unitPrice,
+      discountPercentage = 0,
       supplierName,
       supplierPhone = '',
       supplierEmail = '',
@@ -139,7 +148,10 @@ export const createPurchaseRecord = async (req, res, next) => {
     }
 
     const roundedUnitPrice = roundInvoiceAmount(price);
-    const totalPrice = roundInvoiceAmount(qty * price);
+    const discPct = Math.max(0, Math.min(100, Number(discountPercentage) || 0));
+    const grossAmount = roundInvoiceAmount(qty * price);
+    const discountAmount = roundInvoiceAmount(grossAmount * (discPct / 100));
+    const totalPrice = roundInvoiceAmount(Math.max(0, grossAmount - discountAmount));
     const cleanNotificationEmail = String(notificationEmail || supplierEmail || '').trim().toLowerCase();
 
     const record = await PurchaseRecord.create({
@@ -151,6 +163,9 @@ export const createPurchaseRecord = async (req, res, next) => {
       quantity: qty,
       unit: String(unit || 'NOS').trim(),
       unitPrice: roundedUnitPrice,
+      grossAmount,
+      discountPercentage: discPct,
+      discountAmount,
       totalPrice,
       supplierName: String(supplierName).trim(),
       supplierPhone: String(supplierPhone || '').trim(),
@@ -189,7 +204,9 @@ export const createPurchaseRecord = async (req, res, next) => {
                   <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Brand / Part No.</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${record.brand || '—'} ${record.partNumber ? `(${record.partNumber})` : ''}</td></tr>
                   <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Quantity</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; font-weight: bold;">${record.quantity} ${record.unit}</td></tr>
                   <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Unit Price</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">₹${record.unitPrice.toLocaleString('en-IN')}</td></tr>
-                  <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Total Price</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; font-weight: bold; color: #047857;">₹${record.totalPrice.toLocaleString('en-IN')}</td></tr>
+                  <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Gross Amount</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">₹${record.grossAmount.toLocaleString('en-IN')}</td></tr>
+                  <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Discount (${record.discountPercentage}%)</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #B45309;">- ₹${record.discountAmount.toLocaleString('en-IN')}</td></tr>
+                  <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Final Total Price</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; font-weight: bold; color: #047857;">₹${record.totalPrice.toLocaleString('en-IN')}</td></tr>
                   <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Supplier</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${record.supplierName}</td></tr>
                   <tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #64748B;">Invoice / Bill No.</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${record.invoiceNumber || '—'}</td></tr>
                   <tr><td style="padding: 8px; color: #64748B;">Purchase Date</td><td style="padding: 8px;">${new Date(record.purchaseDate).toLocaleDateString('en-IN')}</td></tr>
@@ -277,8 +294,18 @@ export const updatePurchaseRecord = async (req, res, next) => {
       }
       record.unitPrice = roundInvoiceAmount(price);
     }
+    if (req.body.discountPercentage !== undefined) {
+      const d = Number(req.body.discountPercentage);
+      if (!Number.isFinite(d) || d < 0 || d > 100) {
+        return res.status(400).json({ success: false, message: 'Discount Percentage must be between 0 and 100.' });
+      }
+      record.discountPercentage = d;
+    }
     const rawUnit = req.body.unitPrice !== undefined ? Number(req.body.unitPrice) : record.unitPrice;
-    record.totalPrice = roundInvoiceAmount(record.quantity * rawUnit);
+    const rawDisc = Number(record.discountPercentage) || 0;
+    record.grossAmount = roundInvoiceAmount(record.quantity * rawUnit);
+    record.discountAmount = roundInvoiceAmount(record.grossAmount * (rawDisc / 100));
+    record.totalPrice = roundInvoiceAmount(Math.max(0, record.grossAmount - record.discountAmount));
 
     if (req.body.purchaseDate) record.purchaseDate = new Date(req.body.purchaseDate);
     if (req.body.invoiceDate !== undefined) {

@@ -38,13 +38,13 @@ const getItemRect = (viewport, item, scale) => {
   try {
     if (!item?.transform || item.transform.length < 6) return null;
     const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
-    const fontHeight = Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 10 * scale;
+    const fontHeight = Math.hypot(tx[2], tx[3]) || Math.hypot(tx[0], tx[1]) || 9 * scale;
     const x = tx[4];
-    const y = tx[5] - fontHeight;
+    const y = tx[5] - fontHeight * 0.92;
     const rawW = (item.width || 0) * viewport.scale;
-    const fallbackW = Math.max((item.str || '').trim().length * fontHeight * 0.55, 14);
-    const width = Math.max(rawW > 0 ? rawW : fallbackW, 10);
-    const height = Math.max(fontHeight * 1.15, 11);
+    const fallbackW = Math.max((item.str || '').trim().length * fontHeight * 0.52, 8);
+    const width = Math.max(rawW > 0 ? rawW : fallbackW, 8);
+    const height = Math.max(fontHeight * 1.02, 8);
     return { x, y, width, height };
   } catch (err) {
     return null;
@@ -421,10 +421,6 @@ export const InteractivePdfDocumentViewer = ({
         onSelectProduct(elem.matchedProduct);
         return;
       }
-      if (elem.lineProduct && onSelectProduct) {
-        onSelectProduct(elem.lineProduct);
-        return;
-      }
       if (elem.detectedPrice > 0 && elem.text && elem.text.trim().length >= 2 && onSelectProduct) {
         const effectiveBrand = brandName && brandName !== 'ALL' ? brandName : 'Industrial';
         const discPct = Number(discountPercentage) || 48;
@@ -435,7 +431,7 @@ export const InteractivePdfDocumentViewer = ({
           partNumber: cleanCode.toLowerCase().startsWith(effectiveBrand.toLowerCase())
             ? cleanCode
             : `${effectiveBrand} ${cleanCode}`,
-          name: `${effectiveBrand} ${elem.lineText || cleanCode}`.slice(0, 120),
+          name: `${effectiveBrand} ${cleanCode}`.slice(0, 120),
           brand: effectiveBrand,
           categoryName: 'Official PDF Catalog Item',
           dimensions: `Page ${elem.pageNum} • Official ${effectiveBrand} Price Schedule`,
@@ -445,7 +441,7 @@ export const InteractivePdfDocumentViewer = ({
           image:
             availableProducts[0]?.image ||
             'https://cobrel.co.za/wp-content/uploads/2019/10/Classical-V-Belts-copy3.png',
-          specifications: `${elem.lineText || cleanCode} • Page ${elem.pageNum}`,
+          specifications: `${cleanCode} • Page ${elem.pageNum}`,
         });
       }
     },
@@ -1006,19 +1002,29 @@ const PdfPageRenderer = ({
           /^[0-9]{3,4}[A-Z]{1,4}[0-9A-Z\/\-\.]*$/i.test(str);
 
         if (matchedInAvail || isBeltCode || isBearingOrChainCode) {
-          // Search forward on the same line for adjacent numeric price (comma-aware, bounded column distance)
+          // Search forward on the same line for adjacent numeric price ONLY within the same column cluster
           let priceItem = null;
           const isFennerOrBelt = /fenner|pix/i.test(brandName || '') || isBeltCode;
-          for (let j = i + 1; j < Math.min(i + 5, lineItems.length); j++) {
+          for (let j = i + 1; j < Math.min(i + 4, lineItems.length); j++) {
             const candidate = lineItems[j];
             const cStr = candidate.str.trim();
             const dist = candidate.transform[4] - it.transform[4];
-            if (dist > 180) break;
+            if (dist > 140) break;
+            // Stop scanning if we encounter another part code (crossed into next column!)
+            const nextTokenIsPart =
+              j > i &&
+              !isStopword(cStr) &&
+              !/^\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$|^\d{2,6}(?:\.\d{1,2})?$/.test(cStr) &&
+              (Boolean(lookupProduct(cStr)) ||
+                /^[0-9]{4,5}[A-Z][A-Z0-9\-\.\/\+]*$/i.test(cStr) ||
+                /^([A-E]X?|SP[ABCZ]X?)\s*\d+/i.test(cStr));
+            if (nextTokenIsPart) break;
+
             if (/^\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?$|^\d{2,6}(?:\.\d{1,2})?$/.test(cStr)) {
               const numericVal = parseFloat(cStr.replace(/,/g, ''));
               if (numericVal >= 10) {
                 priceItem = candidate;
-                // For Diamond / Bearings / 3-column layouts, first valid MRP after part/dims is the unit MRP
+                // For multi-column bearing/chain layouts, first valid price in this column is this row's MRP
                 if (!isFennerOrBelt) break;
               }
             }
@@ -1028,12 +1034,13 @@ const PdfPageRenderer = ({
           if (r1) {
             const r2 = priceItem ? getItemRect(viewport, priceItem, scale) : null;
             const minX = r2 ? Math.min(r1.x, r2.x) : r1.x;
-            const maxX = r2 ? Math.max(r1.x + r1.width, r2.x + r2.width) : r1.x + r1.width + 45;
+            const maxX = r2 ? Math.max(r1.x + r1.width, r2.x + r2.width) : r1.x + r1.width + 6;
             const minY = r2 ? Math.min(r1.y, r2.y) : r1.y;
             const maxY = r2 ? Math.max(r1.y + r1.height, r2.y + r2.height) : r1.y + r1.height;
 
-            const width = Math.max(maxX - minX + 8, 55);
-            const height = Math.max(maxY - minY + 4, 16);
+            // Keep bounding box strictly tight to the clicked text row so adjacent rows are never overlapped
+            const width = Math.max(maxX - minX + 2, r1.width);
+            const height = Math.max(maxY - minY, r1.height);
 
             const effectiveBrand = brandName && brandName !== 'ALL' ? brandName : (matchedInAvail?.brand || 'PIX');
             const rawCode = str.trim();
@@ -1083,8 +1090,8 @@ const PdfPageRenderer = ({
                       specifications: `Item Code: ${rawCode} • Official Price List Entry • Wholesale: ₹${wholesalePrice}`,
                     },
                 rect: {
-                  x: Math.max(0, minX - 3),
-                  y: Math.max(0, minY - 2),
+                  x: Math.max(0, minX - 1),
+                  y: Math.max(0, minY),
                   width,
                   height,
                 },
@@ -1157,14 +1164,14 @@ const PdfPageRenderer = ({
         if (!r || r.width < 4 || r.height < 4) continue;
 
         const elemRect = {
-          x: Math.max(0, r.x - 1),
-          y: Math.max(0, r.y - 1),
-          width: Math.max(r.width + 2, 10),
-          height: Math.max(r.height + 2, 12),
+          x: Math.max(0, r.x),
+          y: Math.max(0, r.y),
+          width: Math.max(r.width, 8),
+          height: Math.max(r.height, 8),
         };
 
         // Skip only if a higher-priority product hotspot already completely covers this element
-        const coveredByHotspot = hotspots.some((hs) => rectsOverlapMostly(elemRect, hs.rect, 0.7));
+        const coveredByHotspot = hotspots.some((hs) => rectsOverlapMostly(elemRect, hs.rect, 0.55));
         if (coveredByHotspot) continue;
 
         const elemKey = `${pageNum}_${Math.round(elemRect.x)}_${Math.round(elemRect.y)}_${rawText.slice(0, 20)}`;
@@ -1174,23 +1181,16 @@ const PdfPageRenderer = ({
         const nextStr = lineItems[idx + 1]?.str?.trim() || '';
         const matchedProduct = lookupProduct(`${rawText} ${nextStr}`.trim()) || lookupProduct(rawText);
 
-        // Prefer nearest product on the same line if this token is within the same table cluster
-        let rowProduct = null;
-        if (matchedProduct) {
-          rowProduct = matchedProduct;
-        } else if (lineProduct) {
-          rowProduct = lineProduct;
-        }
-
+        // NEVER fall back to an unrelated column's lineProduct — only match exact token
         allElements.push({
           key: elemKey,
           text: rawText,
-          lineText,
+          lineText: rawText,
           pageNum,
           rect: elemRect,
           matchedProduct,
-          lineProduct: rowProduct,
-          detectedPrice: parsePriceToken(rawText) >= 10 ? parsePriceToken(rawText) : detectedPrice,
+          lineProduct: matchedProduct || null,
+          detectedPrice: parsePriceToken(rawText) >= 10 ? parsePriceToken(rawText) : 0,
         });
       }
     });
@@ -1199,35 +1199,38 @@ const PdfPageRenderer = ({
     setClickableElements(allElements);
   }, [rendered, viewportObj, pageNum, scale, searchTerm, matches, availableProducts, productLookupMap, brandName, discountPercentage]);
 
-  // Click on page container to select nearest product cell or PDF element
+  // Click on page container — strict containment hit-test so only the exact clicked item is selected
   const handlePageClick = (e) => {
     if (e.target.closest('[data-hotspot="true"]') || e.target.closest('[data-pdf-element="true"]')) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
 
-    const closest = productHotspots.find(
+    // Only match hotspots whose exact bounding box contains the click (pick smallest area if nested)
+    const containingHotspots = productHotspots.filter(
       (hs) =>
-        clickX >= hs.rect.x - 8 &&
-        clickX <= hs.rect.x + hs.rect.width + 8 &&
-        clickY >= hs.rect.y - 6 &&
-        clickY <= hs.rect.y + hs.rect.height + 6
+        clickX >= hs.rect.x &&
+        clickX <= hs.rect.x + hs.rect.width &&
+        clickY >= hs.rect.y &&
+        clickY <= hs.rect.y + hs.rect.height
     );
 
-    if (closest && onSelectProduct) {
-      onSelectProduct(closest.product);
+    if (containingHotspots.length > 0 && onSelectProduct) {
+      containingHotspots.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height);
+      onSelectProduct(containingHotspots[0].product);
       return;
     }
 
-    const closestElem = clickableElements.find(
+    const containingElems = clickableElements.filter(
       (el) =>
-        clickX >= el.rect.x - 6 &&
-        clickX <= el.rect.x + el.rect.width + 6 &&
-        clickY >= el.rect.y - 5 &&
-        clickY <= el.rect.y + el.rect.height + 5
+        clickX >= el.rect.x &&
+        clickX <= el.rect.x + el.rect.width &&
+        clickY >= el.rect.y &&
+        clickY <= el.rect.y + el.rect.height
     );
-    if (closestElem && onElementClick) {
-      onElementClick(closestElem);
+    if (containingElems.length > 0 && onElementClick) {
+      containingElems.sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height);
+      onElementClick(containingElems[0]);
     }
   };
 
@@ -1298,7 +1301,9 @@ const PdfPageRenderer = ({
       {rendered && isVisible && productHotspots.length > 0 && (
         <div className="absolute inset-0 z-20 pointer-events-none">
           {productHotspots.map((hs, idx) => {
-            const isSelected = selectedProduct?.partNumber === hs.product.partNumber;
+            const isSelected =
+              selectedProduct?.partNumber === hs.product.partNumber &&
+              Number(selectedProduct?.mrp || 0) === Number(hs.product.mrp || 0);
             return (
               <div
                 key={`page-${pageNum}-hotspot-${idx}-${hs.product.partNumber}`}
