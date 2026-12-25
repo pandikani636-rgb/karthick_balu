@@ -101,7 +101,7 @@ export const AdminManualQuotationPage = () => {
     setCatalogLoading(true);
     try {
       const [catRes, custRes] = await Promise.all([
-        api.get('/pdf-catalog/admin').catch(() => api.get('/pdf-catalog')),
+        api.get('/pdf-catalog/admin'),
         api.get('/users/customers?limit=200').catch(() => ({ data: { data: [] } })),
       ]);
 
@@ -163,9 +163,8 @@ export const AdminManualQuotationPage = () => {
     const fetchCatalogProducts = async () => {
       setProductLoading(true);
       try {
-        const res = await api.get('/pdf-catalog', {
-          params: { catalogId: selectedCatalogId, page: 1, limit: 1500 },
-        });
+        // Use authenticated admin endpoint so Admin-Only private PDFs load seamlessly inside Manual Quotation
+        const res = await api.get(`/pdf-catalog/admin/${selectedCatalogId}`);
         if (cancelled) return;
         const payload = res?.data?.categories ? res.data : res?.data?.data || res?.data || {};
         setCatalogDetail(payload);
@@ -464,6 +463,7 @@ export const AdminManualQuotationPage = () => {
             ) : (
               filteredCatalogs.map((cat) => (
                 <option key={cat._id} value={cat._id}>
+                  {cat.isAdminOnly ? '🔒 [ADMIN ONLY] ' : ''}
                   {cat.title || cat.fileName} {cat.brand ? `(${cat.brand})` : ''} — {cat.totalProducts || 0} products
                 </option>
               ))

@@ -21,13 +21,15 @@ import { formatDate, formatInvoiceCurrency, roundInvoiceAmount } from '../../uti
 import { showSuccessAlert, showErrorAlert, showConfirmDialog, showToast } from '../../utils/alerts';
 
 const DEFAULT_CATEGORIES = [
+  'PIX',
+  'Fevicol',
+  'Fevicol-related items',
   'Belt',
   'Chains',
   'Bearings',
   'Motors',
   'Gearbox',
   'Pulleys & Bushes',
-  'PIX',
   'JK Fenner',
   'NBC',
   'SKF',
@@ -43,10 +45,34 @@ const DEFAULT_CATEGORIES = [
   'Others',
 ];
 
+const SUPPLIER_PRODUCT_PRESETS = [
+  'PIX',
+  'Fevicol',
+  'Fevicol-related items',
+  'Belt',
+  'Bearings',
+  'Chains',
+  'Motors',
+  'Gearbox',
+  'Pulleys & Bushes',
+  'JK Fenner',
+  'NBC',
+  'SKF',
+  'FAG',
+  'Timken',
+  'NTN',
+  'Siemens',
+  'Crompton',
+  'ABB',
+  'Bharat Bijlee',
+  'Shanthi Gears',
+  'Vignesh Gears',
+];
+
 const createEmptyForm = () => ({
   productName: '',
   companyName: '',
-  productCategory: 'Bearings',
+  productCategory: 'PIX',
   customCategory: '',
   brand: '',
   partNumber: '',
@@ -55,6 +81,9 @@ const createEmptyForm = () => ({
   unitPrice: '',
   discountPercentage: '0',
   supplierName: '',
+  supplierProducts: ['PIX'],
+  customSupplierProduct: '',
+  otherProductChecked: false,
   supplierPhone: '',
   supplierEmail: '',
   notificationEmail: '',
@@ -70,12 +99,15 @@ const createEmptyForm = () => ({
 
 export const AdminPurchaseManagementPage = () => {
   const [records, setRecords] = useState([]);
+  const [allRecordsForMeta, setAllRecordsForMeta] = useState([]);
+  const [matchingSuppliers, setMatchingSuppliers] = useState([]);
   const [summary, setSummary] = useState({ totalRecords: 0, totalSpend: 0, totalQuantity: 0 });
   const [dynamicCategories, setDynamicCategories] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [supplierFilter, setSupplierFilter] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -99,9 +131,46 @@ export const AdminPurchaseManagementPage = () => {
     };
     DEFAULT_CATEGORIES.forEach(add);
     (dynamicCategories || []).forEach((c) => add(c.name));
+    (allRecordsForMeta || []).forEach((r) => {
+      add(r.productCategory);
+      if (Array.isArray(r.supplierProducts)) r.supplierProducts.forEach(add);
+    });
     list.push('Others');
     return list;
-  }, [dynamicCategories]);
+  }, [dynamicCategories, allRecordsForMeta]);
+
+  const filterButtonCategories = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const add = (v) => {
+      const cleaned = String(v || '').trim();
+      if (!cleaned || /^others?$/i.test(cleaned)) return;
+      const key = cleaned.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(cleaned);
+      }
+    };
+    ['PIX', 'Fevicol', 'Fevicol-related items', 'Bearings', 'Belt', 'Chains', 'Motors', 'Gearbox', 'JK Fenner'].forEach(add);
+    (allRecordsForMeta || []).forEach((r) => {
+      add(r.productCategory);
+      if (Array.isArray(r.supplierProducts)) r.supplierProducts.forEach(add);
+    });
+    return list;
+  }, [allRecordsForMeta]);
+
+  const knownSupplierNames = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    (allRecordsForMeta || []).forEach((r) => {
+      const s = String(r.supplierName || '').trim();
+      if (s && !seen.has(s.toLowerCase())) {
+        seen.add(s.toLowerCase());
+        list.push(s);
+      }
+    });
+    return list;
+  }, [allRecordsForMeta]);
 
   const { grossAmount, discountAmount, finalTotalPrice } = useMemo(() => {
     const qty = Number(formData.quantity) || 0;
@@ -116,19 +185,27 @@ export const AdminPurchaseManagementPage = () => {
   const fetchRecords = async () => {
     setLoading(true);
     try {
-      const [recRes, catRes] = await Promise.all([
+      const [recRes, allRes, catRes] = await Promise.all([
         api.get('/purchase-records', {
           params: {
             search: search.trim() || undefined,
             category: categoryFilter || undefined,
+            supplier: supplierFilter || undefined,
             paymentStatus: paymentFilter || undefined,
           },
         }),
+        api.get('/purchase-records', { params: { limit: 500 } }).catch(() => null),
         api.get('/categories').catch(() => ({ data: { data: [] } })),
       ]);
       if (recRes.data?.success) {
         setRecords(recRes.data.data || []);
+        setMatchingSuppliers(recRes.data.matchingSuppliers || []);
         setSummary(recRes.data.summary || { totalRecords: 0, totalSpend: 0, totalQuantity: 0 });
+      }
+      if (allRes?.data?.success) {
+        setAllRecordsForMeta(allRes.data.data || []);
+      } else if (recRes.data?.success && !categoryFilter && !supplierFilter && !paymentFilter && !search.trim()) {
+        setAllRecordsForMeta(recRes.data.data || []);
       }
       if (catRes?.data?.data) {
         setDynamicCategories(catRes.data.data);
@@ -142,7 +219,7 @@ export const AdminPurchaseManagementPage = () => {
 
   useEffect(() => {
     fetchRecords();
-  }, [categoryFilter, paymentFilter]);
+  }, [categoryFilter, supplierFilter, paymentFilter]);
 
   const handleOpenAdd = () => {
     setEditingId(null);
@@ -152,10 +229,18 @@ export const AdminPurchaseManagementPage = () => {
 
   const handleOpenEdit = (rec) => {
     setEditingId(rec._id);
+    const existingSupplierProds = Array.isArray(rec.supplierProducts) && rec.supplierProducts.length > 0
+      ? rec.supplierProducts
+      : rec.productCategory
+      ? [rec.productCategory]
+      : [];
+    const customExisting = existingSupplierProds.filter(
+      (p) => !SUPPLIER_PRODUCT_PRESETS.some((pre) => pre.toLowerCase() === String(p).toLowerCase())
+    );
     setFormData({
       productName: rec.productName || '',
       companyName: rec.companyName || '',
-      productCategory: rec.productCategory || 'Bearings',
+      productCategory: rec.productCategory || 'PIX',
       customCategory: '',
       brand: rec.brand || '',
       partNumber: rec.partNumber || '',
@@ -164,6 +249,11 @@ export const AdminPurchaseManagementPage = () => {
       unitPrice: String(rec.unitPrice ?? ''),
       discountPercentage: String(rec.discountPercentage ?? 0),
       supplierName: rec.supplierName || '',
+      supplierProducts: existingSupplierProds.filter((p) =>
+        SUPPLIER_PRODUCT_PRESETS.some((pre) => pre.toLowerCase() === String(p).toLowerCase())
+      ),
+      customSupplierProduct: customExisting.join(', '),
+      otherProductChecked: customExisting.length > 0,
       supplierPhone: rec.supplierPhone || '',
       supplierEmail: rec.supplierEmail || '',
       notificationEmail: rec.notificationEmail || rec.supplierEmail || '',
@@ -190,15 +280,35 @@ export const AdminPurchaseManagementPage = () => {
       return;
     }
     if (/^others?$/i.test(formData.productCategory) && !formData.customCategory.trim()) {
-      showErrorAlert('Validation Error', 'Please enter the new category name when "Others" is selected.');
+      showErrorAlert('Validation Error', 'Please enter the product / category name when "Others" is selected.');
+      return;
+    }
+    if (formData.otherProductChecked && !formData.customSupplierProduct.trim()) {
+      showErrorAlert('Validation Error', 'Please enter the custom product name when "Others" is selected under supplier products.');
       return;
     }
     setSaving(true);
     try {
+      const customExtras = formData.otherProductChecked
+        ? formData.customSupplierProduct
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      const mergedSupplierProducts = [
+        ...new Set([
+          ...(formData.supplierProducts || []),
+          ...customExtras,
+          /^others?$/i.test(formData.productCategory)
+            ? formData.customCategory.trim()
+            : formData.productCategory,
+        ].filter(Boolean)),
+      ];
       const payload = {
         ...formData,
         companyName: formData.companyName.trim(),
         customCategory: formData.customCategory.trim(),
+        supplierProducts: mergedSupplierProducts,
         notificationEmail: (formData.notificationEmail || formData.supplierEmail || '').trim(),
         quantity: Number(formData.quantity),
         unitPrice: Number(formData.unitPrice),
@@ -315,6 +425,120 @@ export const AdminPurchaseManagementPage = () => {
         </div>
       </div>
 
+      {/* Dynamic Product Category Filter Buttons & Matching Suppliers */}
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-black uppercase tracking-wider text-navy">
+            Filter by Product Category &amp; View Suppliers
+          </span>
+          {(categoryFilter || supplierFilter) && (
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('');
+                setSupplierFilter('');
+              }}
+              className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+            >
+              Clear Product / Supplier Filters
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryFilter('');
+              setSupplierFilter('');
+            }}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-black border transition-all cursor-pointer ${
+              !categoryFilter
+                ? 'bg-navy text-white border-navy shadow-sm'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:text-primary'
+            }`}
+          >
+            All Products
+          </button>
+          {filterButtonCategories.map((cat) => {
+            const isActive = categoryFilter.toLowerCase() === cat.toLowerCase();
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setCategoryFilter(isActive ? '' : cat);
+                  setSupplierFilter('');
+                }}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-primary text-white border-primary shadow-sm'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300 hover:text-primary'
+                }`}
+              >
+                {cat}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Dynamic Matching Suppliers List for Selected Product Category */}
+        {categoryFilter && (
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <p className="text-xs font-bold text-navy">
+              Suppliers supplying <span className="text-primary">{categoryFilter}</span> ({matchingSuppliers.length}):
+            </p>
+            {matchingSuppliers.length === 0 ? (
+              <p className="text-xs text-slate-500 italic">
+                No suppliers found for &ldquo;{categoryFilter}&rdquo; in purchase records yet.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {matchingSuppliers.map((sup) => {
+                  const isSupActive = supplierFilter.toLowerCase() === sup.supplierName.toLowerCase();
+                  return (
+                    <button
+                      key={sup.supplierName}
+                      type="button"
+                      onClick={() => setSupplierFilter(isSupActive ? '' : sup.supplierName)}
+                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSupActive
+                          ? 'bg-blue-50 border-primary ring-2 ring-primary/20'
+                          : 'bg-slate-50 border-slate-200 hover:border-primary/50 hover:bg-blue-50/40'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-black text-navy text-xs truncate">{sup.supplierName}</p>
+                          {sup.companyName && (
+                            <p className="text-[11px] font-semibold text-primary truncate">{sup.companyName}</p>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0">
+                          {sup.orderCount} {sup.orderCount === 1 ? 'order' : 'orders'}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-1 truncate">
+                        {[sup.supplierPhone, sup.supplierEmail].filter(Boolean).join(' • ') || 'No contact info'}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-slate-200/70">
+                        <span className="text-[10px] text-slate-600 truncate">
+                          {sup.products.slice(0, 3).join(', ')}
+                          {sup.products.length > 3 ? ` +${sup.products.length - 3}` : ''}
+                        </span>
+                        <span className="text-[11px] font-mono font-black text-emerald-700 shrink-0">
+                          {formatInvoiceCurrency(sup.totalSpend)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Filters */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
         <form
@@ -401,7 +625,21 @@ export const AdminPurchaseManagementPage = () => {
                         {rec.brand || '—'} {rec.partNumber ? `• #${rec.partNumber}` : ''}
                       </p>
                     </td>
-                    <td className="py-3 px-4 font-semibold text-slate-700">{rec.productCategory}</td>
+                    <td className="py-3 px-4 font-semibold text-slate-700">
+                      <span>{rec.productCategory}</span>
+                      {Array.isArray(rec.supplierProducts) && rec.supplierProducts.length > 1 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {rec.supplierProducts
+                            .filter((p) => p.toLowerCase() !== String(rec.productCategory || '').toLowerCase())
+                            .slice(0, 3)
+                            .map((sp) => (
+                              <span key={sp} className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-primary border border-blue-200">
+                                {sp}
+                              </span>
+                            ))}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3 px-4 text-center font-mono font-bold text-navy">
                       {rec.quantity} {rec.unit || 'NOS'}
                     </td>
@@ -634,10 +872,17 @@ export const AdminPurchaseManagementPage = () => {
                 <span className="font-bold text-slate-700">Supplier Name</span>
                 <input
                   required
+                  list="purchase-suppliers-list"
                   value={formData.supplierName}
                   onChange={(e) => setFormData({ ...formData, supplierName: e.target.value })}
+                  placeholder="Enter or pick supplier"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
                 />
+                <datalist id="purchase-suppliers-list">
+                  {knownSupplierNames.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
               </label>
               <label className="space-y-1">
                 <span className="font-bold text-slate-700">Supplier Phone</span>
@@ -682,6 +927,72 @@ export const AdminPurchaseManagementPage = () => {
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
                 />
               </label>
+            </div>
+
+            {/* Select Types of Products Purchased from this Supplier (incl. PIX, Fevicol, Fevicol-related items, Others) */}
+            <div className="pt-2 border-t border-slate-200 space-y-2">
+              <span className="font-bold text-slate-700 block">
+                Product Types Purchased from this Supplier
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {SUPPLIER_PRODUCT_PRESETS.map((prod) => {
+                  const selected = (formData.supplierProducts || []).some(
+                    (p) => p.toLowerCase() === prod.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={prod}
+                      type="button"
+                      onClick={() => {
+                        setFormData((prev) => {
+                          const exists = (prev.supplierProducts || []).some(
+                            (p) => p.toLowerCase() === prod.toLowerCase()
+                          );
+                          return {
+                            ...prev,
+                            supplierProducts: exists
+                              ? prev.supplierProducts.filter((p) => p.toLowerCase() !== prod.toLowerCase())
+                              : [...(prev.supplierProducts || []), prod],
+                          };
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                        selected
+                          ? 'bg-primary text-white border-primary shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-blue-50 hover:border-blue-300'
+                      }`}
+                    >
+                      {prod}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      otherProductChecked: !prev.otherProductChecked,
+                    }))
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                    formData.otherProductChecked
+                      ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50 hover:border-amber-300'
+                  }`}
+                >
+                  Others
+                </button>
+              </div>
+              {formData.otherProductChecked && (
+                <input
+                  type="text"
+                  required
+                  value={formData.customSupplierProduct}
+                  onChange={(e) => setFormData({ ...formData, customSupplierProduct: e.target.value })}
+                  placeholder="Enter other product name(s), comma separated (e.g. Grease, Oil Seals)"
+                  className="w-full px-3 py-2 border-2 border-primary/40 rounded-xl bg-blue-50/40 font-semibold"
+                />
+              )}
             </div>
           </div>
 
@@ -787,6 +1098,14 @@ export const AdminPurchaseManagementPage = () => {
                 <strong className="font-mono text-base text-emerald-900">{formatInvoiceCurrency(viewingRecord.totalPrice)}</strong>
               </div>
               <div><span className="text-slate-500 block">Supplier Name</span><strong>{viewingRecord.supplierName}</strong></div>
+              <div>
+                <span className="text-slate-500 block">Supplier Products</span>
+                <strong>
+                  {Array.isArray(viewingRecord.supplierProducts) && viewingRecord.supplierProducts.length > 0
+                    ? viewingRecord.supplierProducts.join(', ')
+                    : viewingRecord.productCategory || '—'}
+                </strong>
+              </div>
               <div><span className="text-slate-500 block">Supplier Phone</span><strong className="font-mono">{viewingRecord.supplierPhone || '—'}</strong></div>
               <div><span className="text-slate-500 block">Supplier GSTIN</span><strong className="font-mono">{viewingRecord.supplierGstin || '—'}</strong></div>
               <div><span className="text-slate-500 block">Company Name</span><strong className="text-navy">{viewingRecord.companyName || '—'}</strong></div>

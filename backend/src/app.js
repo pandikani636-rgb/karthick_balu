@@ -39,6 +39,11 @@ import gearBusinessPageRoutes from './routes/gearBusinessPageRoutes.js';
 import motorRoutes from './routes/motorRoutes.js';
 import { seedDatabase } from './seed/seed.js';
 import { connectDB } from './config/db.js';
+import jwt from 'jsonwebtoken';
+import { PdfCatalog } from './models/PdfCatalog.js';
+import { User } from './models/User.js';
+import { ROLES } from './config/constants.js';
+import { isAuthorizedAdminEmail } from './config/ensureAdmin.js';
 
 const app = express();
 
@@ -95,6 +100,54 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const backendPublicDir = path.resolve(__dirname, '..', 'public');
 const cwdPublicDir = path.resolve(process.cwd(), 'public');
+
+// Protect direct /uploads/<file> access for Admin-Only private PDF catalogues BEFORE any express.static middleware
+app.use('/uploads', async (req, res, next) => {
+  try {
+    const requestedPath = decodeURIComponent(req.path || '');
+    const fileName = path.basename(requestedPath);
+    if (!fileName || fileName === '.' || fileName === '/' || !/\.pdf$/i.test(fileName)) {
+      return next();
+    }
+
+    await connectDB();
+    const escapedName = fileName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const privateDoc = await PdfCatalog.exists({
+      isAdminOnly: true,
+      $or: [
+        { fileName: new RegExp(`^${escapedName}$`, 'i') },
+        { fileUrl: new RegExp(`${escapedName}(\\?|$)`, 'i') },
+      ],
+    });
+    if (!privateDoc) {
+      return next();
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+    if (!token) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Private admin PDF files cannot be accessed directly.',
+      });
+    }
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'bizzolution_jwt_super_secret_key_2026');
+    const user = await User.findById(decoded.id).select('role email isActive');
+    if (!user || !user.isActive || user.role !== ROLES.ADMIN || !isAuthorizedAdminEmail(user.email)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden. Authorized administrator access required.',
+      });
+    }
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    return next();
+  } catch {
+    return res.status(403).json({
+      success: false,
+      message: 'Forbidden. Private admin PDF files cannot be accessed directly.',
+    });
+  }
+});
 
 app.use(express.static(backendPublicDir));
 if (cwdPublicDir !== backendPublicDir) {
@@ -188,6 +241,8 @@ app.get('/api/v1/seed', async (req, res) => {
     });
   }
 });
+
+
 
 // Error handling
 app.use(notFound);

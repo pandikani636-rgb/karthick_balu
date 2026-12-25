@@ -36,8 +36,24 @@ export const getPurchaseRecords = async (req, res, next) => {
     const { search, category, brand, paymentStatus, startDate, endDate, limit = 200 } = req.query;
     const query = {};
 
-    if (category) query.productCategory = { $regex: `^${escapeRegex(category)}$`, $options: 'i' };
+    if (category) {
+      const catRegex = new RegExp(`^${escapeRegex(category)}$`, 'i');
+      const looseRegex = new RegExp(escapeRegex(category), 'i');
+      query.$and = query.$and || [];
+      query.$and.push({
+        $or: [
+          { productCategory: catRegex },
+          { productCategory: looseRegex },
+          { brand: looseRegex },
+          { productName: looseRegex },
+          { supplierProducts: looseRegex },
+        ],
+      });
+    }
     if (brand) query.brand = { $regex: escapeRegex(brand), $options: 'i' };
+    if (req.query.supplier) {
+      query.supplierName = { $regex: `^${escapeRegex(req.query.supplier)}$`, $options: 'i' };
+    }
     if (paymentStatus) query.paymentStatus = paymentStatus;
     if (startDate || endDate) {
       query.purchaseDate = {};
@@ -73,9 +89,41 @@ export const getPurchaseRecords = async (req, res, next) => {
     );
     const totalQuantity = records.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
 
+    // Aggregate suppliers matching the current filtered records
+    const supplierMap = new Map();
+    for (const r of records) {
+      const sName = String(r.supplierName || '').trim();
+      if (!sName) continue;
+      const key = sName.toLowerCase();
+      if (!supplierMap.has(key)) {
+        supplierMap.set(key, {
+          supplierName: sName,
+          companyName: r.companyName || '',
+          supplierPhone: r.supplierPhone || '',
+          supplierEmail: r.supplierEmail || '',
+          supplierGstin: r.supplierGstin || '',
+          orderCount: 0,
+          totalSpend: 0,
+          products: new Set(),
+        });
+      }
+      const entry = supplierMap.get(key);
+      entry.orderCount += 1;
+      entry.totalSpend = roundInvoiceAmount(entry.totalSpend + (Number(r.totalPrice) || 0));
+      if (r.productCategory) entry.products.add(r.productCategory);
+      if (Array.isArray(r.supplierProducts)) {
+        r.supplierProducts.forEach((p) => p && entry.products.add(p));
+      }
+    }
+    const matchingSuppliers = Array.from(supplierMap.values()).map((s) => ({
+      ...s,
+      products: Array.from(s.products),
+    }));
+
     res.json({
       success: true,
       data: records,
+      matchingSuppliers,
       summary: {
         totalRecords: records.length,
         totalGrossSpend,
@@ -103,6 +151,7 @@ export const createPurchaseRecord = async (req, res, next) => {
       unitPrice,
       discountPercentage = 0,
       supplierName,
+      supplierProducts = [],
       supplierPhone = '',
       supplierEmail = '',
       notificationEmail = '',
@@ -154,6 +203,13 @@ export const createPurchaseRecord = async (req, res, next) => {
     const totalPrice = roundInvoiceAmount(Math.max(0, grossAmount - discountAmount));
     const cleanNotificationEmail = String(notificationEmail || supplierEmail || '').trim().toLowerCase();
 
+    const normalizedSupplierProducts = Array.isArray(supplierProducts)
+      ? [...new Set(supplierProducts.map((p) => String(p || '').trim()).filter((p) => p && !/^others?$/i.test(p)))]
+      : [];
+    if (finalCategory && !normalizedSupplierProducts.some((p) => p.toLowerCase() === finalCategory.toLowerCase())) {
+      normalizedSupplierProducts.unshift(finalCategory);
+    }
+
     const record = await PurchaseRecord.create({
       productName: String(productName).trim(),
       companyName: String(companyName).trim(),
@@ -168,6 +224,7 @@ export const createPurchaseRecord = async (req, res, next) => {
       discountAmount,
       totalPrice,
       supplierName: String(supplierName).trim(),
+      supplierProducts: normalizedSupplierProducts,
       supplierPhone: String(supplierPhone || '').trim(),
       supplierEmail: String(supplierEmail || '').trim().toLowerCase(),
       notificationEmail: cleanNotificationEmail,
@@ -278,6 +335,20 @@ export const updatePurchaseRecord = async (req, res, next) => {
         nextCat = await ensureCustomCategorySaved(manualCat);
       }
       if (nextCat) record.productCategory = nextCat;
+    }
+
+    if (Array.isArray(req.body.supplierProducts)) {
+      const cleaned = [
+        ...new Set(
+          req.body.supplierProducts
+            .map((p) => String(p || '').trim())
+            .filter((p) => p && !/^others?$/i.test(p))
+        ),
+      ];
+      if (record.productCategory && !cleaned.some((p) => p.toLowerCase() === record.productCategory.toLowerCase())) {
+        cleaned.unshift(record.productCategory);
+      }
+      record.supplierProducts = cleaned;
     }
 
     if (req.body.quantity !== undefined) {

@@ -88,6 +88,9 @@ export const optionalAuthenticate = async (req, res, next) => {
       const decoded = jwt.verify(token, process.env.JWT_SECRET || 'bizzolution_jwt_super_secret_key_2026');
       const user = await User.findById(decoded.id).select('-password');
       if (user && user.isActive) {
+        if ((user.role === ROLES.ADMIN || user.role === ROLES.STAFF) && !isAuthorizedAdminEmail(user.email)) {
+          user.role = ROLES.CUSTOMER;
+        }
         req.user = user;
       }
     }

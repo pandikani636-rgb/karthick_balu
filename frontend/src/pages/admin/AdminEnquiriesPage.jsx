@@ -15,6 +15,7 @@ import {
   Clock,
   FileText,
   CheckCircle2,
+  Plus,
 } from 'lucide-react';
 import api from '../../services/api';
 import { adminService } from '../../services/adminService';
@@ -22,7 +23,7 @@ import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Spinner } from '../../components/common/Spinner';
 import { Pagination } from '../../components/common/Pagination';
-import { formatDateTime, formatDate, getStatusBadgeClass } from '../../utils/formatters';
+import { formatDateTime, formatDate, formatCurrency, getStatusBadgeClass } from '../../utils/formatters';
 import { showSuccessAlert, showErrorAlert, showConfirmDialog } from '../../utils/alerts';
 
 const ENQUIRY_TYPE_OPTIONS = [
@@ -69,6 +70,56 @@ const getTypeBadge = (type) => {
   }
 };
 
+const normalizeEnquiryItems = (enquiry) => {
+  if (!enquiry) return [];
+  if (Array.isArray(enquiry.items) && enquiry.items.length > 0) {
+    return enquiry.items.map((it) => {
+      const quantity = Number(it.quantity) || 1;
+      const rawRate =
+        it.rate !== undefined && it.rate !== null && Number(it.rate) > 0
+          ? Number(it.rate)
+          : it.mrp !== undefined && Number(it.mrp) > 0
+          ? Number(it.mrp)
+          : it.amount !== undefined && quantity > 0
+          ? Number(it.amount) / quantity
+          : 0;
+      const rate = Math.round(rawRate * 100) / 100;
+      const amount = Math.round(quantity * rate * 100) / 100;
+      return {
+        category: it.category || enquiry.brand || '',
+        brand: it.brand || enquiry.brand || '',
+        partNumber: it.partNumber || '',
+        name: it.name || it.description || it.partNumber || 'Industrial Item',
+        description: it.description || it.name || it.partNumber || 'Industrial Item',
+        hsn: it.hsn || '8482',
+        quantity,
+        mrp: Number(it.mrp) || rate,
+        discountPercentage: it.discountPercentage !== undefined ? Number(it.discountPercentage) : 0,
+        rate,
+        amount,
+      };
+    });
+  }
+  const qty = Number(enquiry.quantity) || 1;
+  const total = Number(enquiry.targetPrice || enquiry.approvedPrice || enquiry.totalAmount || 0);
+  const rate = qty > 0 ? Math.round((total / qty) * 100) / 100 : 0;
+  return [
+    {
+      category: enquiry.brand || '',
+      brand: enquiry.brand || '',
+      partNumber: enquiry.partNumber || '',
+      name: enquiry.partNumber || enquiry.subject || 'Enquiry Item',
+      description: enquiry.partNumber || enquiry.subject || 'Enquiry Item',
+      hsn: '8482',
+      quantity: qty,
+      mrp: rate,
+      discountPercentage: 0,
+      rate,
+      amount: Math.round(qty * rate * 100) / 100,
+    },
+  ];
+};
+
 const createEditFormState = (enquiry) => ({
   name: enquiry?.name || '',
   email: enquiry?.email || '',
@@ -82,6 +133,7 @@ const createEditFormState = (enquiry) => ({
   partNumber: enquiry?.partNumber || '',
   quantity: enquiry?.quantity ?? 1,
   targetPrice: enquiry?.targetPrice ?? 0,
+  items: normalizeEnquiryItems(enquiry),
   message: enquiry?.message || '',
   status: enquiry?.status || 'new',
   internalNotes: enquiry?.internalNotes || '',
@@ -193,9 +245,7 @@ export const AdminEnquiriesPage = () => {
   const handleOpenEdit = (enquiry) => {
     setSelectedEnquiry(enquiry);
     setEditForm(createEditFormState(enquiry));
-    setIsViewModalOpen(false);
     setIsEditModalOpen(true);
-    scrollToInlinePanel();
   };
 
   // Support deep links from Dashboard: /admin/enquiries?view=<id> or ?edit=<id>
@@ -227,6 +277,70 @@ export const AdminEnquiriesPage = () => {
     setEditForm((prev) => ({ ...prev, [name]: value }));
   };
 
+  const handleEditItemChange = (idx, field, value) => {
+    setEditForm((prev) => {
+      const updated = (prev.items || []).map((it, i) => {
+        if (i !== idx) return it;
+        const next = { ...it, [field]: value };
+        if (field === 'name') {
+          next.description = value;
+        }
+        const qty = Number(next.quantity) || 0;
+        const rate = Number(next.rate) || 0;
+        next.amount = Math.round(qty * rate * 100) / 100;
+        return next;
+      });
+      const grandTotal = Math.round(updated.reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100) / 100;
+      const totalQty = updated.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+      return {
+        ...prev,
+        items: updated,
+        quantity: totalQty,
+        targetPrice: grandTotal,
+      };
+    });
+  };
+
+  const handleAddEditItem = () => {
+    setEditForm((prev) => ({
+      ...prev,
+      items: [
+        ...(prev.items || []),
+        {
+          category: prev.brand || '',
+          brand: prev.brand || '',
+          partNumber: '',
+          name: '',
+          description: '',
+          hsn: '8482',
+          quantity: 1,
+          mrp: 0,
+          discountPercentage: 0,
+          rate: 0,
+          amount: 0,
+        },
+      ],
+    }));
+  };
+
+  const handleRemoveEditItem = (idx) => {
+    setEditForm((prev) => {
+      const updated = (prev.items || []).filter((_, i) => i !== idx);
+      const grandTotal = Math.round(updated.reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100) / 100;
+      const totalQty = updated.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+      return {
+        ...prev,
+        items: updated,
+        quantity: totalQty,
+        targetPrice: grandTotal,
+      };
+    });
+  };
+
+  const editItemsGrandTotal = Math.round(
+    (editForm.items || []).reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100
+  ) / 100;
+
   const handleSaveEnquiry = async (e) => {
     e.preventDefault();
     if (!selectedEnquiry) return;
@@ -237,6 +351,25 @@ export const AdminEnquiriesPage = () => {
 
     setModalLoading(true);
     try {
+      const preparedItems = (editForm.items || [])
+        .filter((it) => String(it.name || it.partNumber || '').trim())
+        .map((it) => {
+          const qty = Math.max(0, Number(it.quantity) || 0);
+          const rate = Math.max(0, Number(it.rate) || 0);
+          const amount = Math.round(qty * rate * 100) / 100;
+          const cleanName = String(it.name || it.description || it.partNumber || 'Industrial Item').trim();
+          return {
+            ...it,
+            name: cleanName,
+            description: cleanName,
+            quantity: qty || 1,
+            rate,
+            amount,
+          };
+        });
+      const itemsTotal = Math.round(preparedItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0) * 100) / 100;
+      const totalQty = preparedItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+
       const updatePayload = {
         name: editForm.name.trim(),
         email: editForm.email.trim(),
@@ -248,14 +381,18 @@ export const AdminEnquiriesPage = () => {
         subject: editForm.subject.trim(),
         brand: editForm.brand.trim(),
         partNumber: editForm.partNumber.trim(),
-        quantity: Number(editForm.quantity) || 0,
-        targetPrice: Number(editForm.targetPrice) || 0,
+        quantity: preparedItems.length > 0 ? totalQty : Number(editForm.quantity) || 0,
+        targetPrice: preparedItems.length > 0 ? itemsTotal : Number(editForm.targetPrice) || 0,
+        items: preparedItems.length > 0 ? preparedItems : undefined,
         message: editForm.message.trim(),
         status: editForm.status,
         internalNotes: editForm.internalNotes,
       };
 
-      await adminService.updateEnquiry(selectedEnquiry._id, updatePayload);
+      const updatedRes = await adminService.updateEnquiry(selectedEnquiry._id, updatePayload);
+      if (viewingEnquiry?._id === selectedEnquiry._id && updatedRes?.data) {
+        setViewingEnquiry(updatedRes.data);
+      }
 
       const trimmedReply = editForm.replyMessage.trim();
       if (trimmedReply) {
@@ -687,26 +824,60 @@ export const AdminEnquiriesPage = () => {
                 </div>
               )}
 
-              {(viewingEnquiry.brand || viewingEnquiry.partNumber || viewingEnquiry.targetPrice > 0) && (
-                <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Brand</span>
-                    <span className="font-bold text-darkText">{viewingEnquiry.brand || 'N/A'}</span>
+              {/* Individual Item Amounts & Grand Total Breakdown */}
+              {(() => {
+                const detailItems = normalizeEnquiryItems(viewingEnquiry);
+                const grandTotal = detailItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+                return (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 overflow-hidden">
+                    <div className="px-3.5 py-2 bg-emerald-100/70 border-b border-emerald-200 flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-900">
+                        Itemized Breakdown &amp; Amount Calculation ({detailItems.length} {detailItems.length === 1 ? 'Item' : 'Items'})
+                      </span>
+                      <span className="text-xs font-black font-mono text-emerald-900">
+                        Grand Total: {formatCurrency(grandTotal)}
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-white/70 text-emerald-900 font-bold uppercase text-[10px] border-b border-emerald-200">
+                          <tr>
+                            <th className="py-2 px-3">Item Name / Part #</th>
+                            <th className="py-2 px-3 text-center">Qty</th>
+                            <th className="py-2 px-3 text-right">Rate (₹)</th>
+                            <th className="py-2 px-3 text-right">Amount (₹)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-emerald-100 bg-white">
+                          {detailItems.map((it, idx) => (
+                            <tr key={idx}>
+                              <td className="py-2 px-3">
+                                <span className="font-bold text-navy block">{it.name}</span>
+                                {it.partNumber && it.partNumber !== it.name && (
+                                  <span className="text-[10px] font-mono text-slate-500">{it.partNumber}</span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 text-center font-mono font-bold text-slate-800">{it.quantity}</td>
+                              <td className="py-2 px-3 text-right font-mono text-slate-700">{formatCurrency(it.rate)}</td>
+                              <td className="py-2 px-3 text-right font-mono font-black text-emerald-800">{formatCurrency(it.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-emerald-100/80 border-t border-emerald-300">
+                            <td colSpan={3} className="py-2.5 px-3 text-right font-black uppercase text-emerald-950 text-[11px]">
+                              Grand Total Amount
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-black text-sm text-emerald-950">
+                              {formatCurrency(grandTotal)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Part Number</span>
-                    <span className="font-mono font-bold text-darkText">{viewingEnquiry.partNumber || 'N/A'}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Quantity</span>
-                    <span className="font-bold text-darkText">{viewingEnquiry.quantity || 1}</span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Target Price</span>
-                    <span className="font-bold text-darkText">₹{viewingEnquiry.targetPrice || 0}</span>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div className="space-y-1.5">
                 <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1">
@@ -772,22 +943,15 @@ export const AdminEnquiriesPage = () => {
         );
       })()}
 
-      {/* Inline Edit Enquiry & Reply Panel (directly inside Enquiry page, no popup modal) */}
-      {isEditModalOpen && selectedEnquiry && (
-        <div className="bg-white rounded-3xl border-2 border-amber-300 shadow-md p-6 space-y-4 animate-fadeIn">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 className="text-base font-black text-navy uppercase tracking-wide">
-              Edit Enquiry &amp; Dispatch Reply
-            </h3>
-            <button
-              type="button"
-              onClick={() => setIsEditModalOpen(false)}
-              className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer"
-            >
-              Close Panel
-            </button>
-          </div>
-          <form onSubmit={handleSaveEnquiry} className="space-y-4 text-xs text-darkText">
+      {/* Edit Enquiry & Dispatch Reply Popup Modal */}
+      <Modal
+        isOpen={isEditModalOpen && Boolean(selectedEnquiry)}
+        onClose={() => setIsEditModalOpen(false)}
+        title="Edit Enquiry & Dispatch Reply"
+        maxWidth="max-w-4xl"
+        zIndexClass="z-[250]"
+      >
+        <form onSubmit={handleSaveEnquiry} className="space-y-4 text-xs text-darkText">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="font-semibold text-darkText">Name *</label>
@@ -889,7 +1053,7 @@ export const AdminEnquiriesPage = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="font-semibold text-darkText">Brand</label>
                 <input
@@ -901,7 +1065,7 @@ export const AdminEnquiriesPage = () => {
                 />
               </div>
               <div className="space-y-1">
-                <label className="font-semibold text-darkText">Part Number</label>
+                <label className="font-semibold text-darkText">Part Number Summary</label>
                 <input
                   type="text"
                   name="partNumber"
@@ -910,27 +1074,91 @@ export const AdminEnquiriesPage = () => {
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-darkText">Quantity</label>
-                <input
-                  type="number"
-                  min="0"
-                  name="quantity"
-                  value={editForm.quantity}
-                  onChange={handleEditFieldChange}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                />
+            </div>
+
+            {/* Individual Items with Auto-Calculated Amount & Grand Total */}
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-navy uppercase tracking-wider text-[11px]">
+                  Individual Items &amp; Auto Amount Calculation
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAddEditItem}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Item</span>
+                </button>
               </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-darkText">Target Price (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  name="targetPrice"
-                  value={editForm.targetPrice}
-                  onChange={handleEditFieldChange}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                />
+
+              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {(editForm.items || []).map((item, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-end bg-white p-2.5 rounded-xl border border-emerald-200">
+                    <label className="col-span-12 sm:col-span-4 space-y-0.5">
+                      <span className="text-[10px] font-bold text-slate-500">Item Name</span>
+                      <input
+                        type="text"
+                        value={item.name}
+                        onChange={(e) => handleEditItemChange(idx, 'name', e.target.value)}
+                        placeholder="Item name"
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs"
+                      />
+                    </label>
+                    <label className="col-span-4 sm:col-span-2 space-y-0.5">
+                      <span className="text-[10px] font-bold text-slate-500">Part #</span>
+                      <input
+                        type="text"
+                        value={item.partNumber || ''}
+                        onChange={(e) => handleEditItemChange(idx, 'partNumber', e.target.value)}
+                        placeholder="Part #"
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono text-xs"
+                      />
+                    </label>
+                    <label className="col-span-3 sm:col-span-2 space-y-0.5">
+                      <span className="text-[10px] font-bold text-slate-500">Qty</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.quantity}
+                        onChange={(e) => handleEditItemChange(idx, 'quantity', e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs"
+                      />
+                    </label>
+                    <label className="col-span-3 sm:col-span-2 space-y-0.5">
+                      <span className="text-[10px] font-bold text-slate-500">Rate (₹)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.rate}
+                        onChange={(e) => handleEditItemChange(idx, 'rate', e.target.value)}
+                        className="w-full px-2 py-1.5 border border-slate-300 rounded-lg font-mono font-bold text-xs"
+                      />
+                    </label>
+                    <div className="col-span-2 sm:col-span-1 text-right">
+                      <span className="text-[10px] font-bold text-slate-500 block">Amount</span>
+                      <span className="font-mono font-black text-emerald-700 text-xs">{formatCurrency(item.amount)}</span>
+                    </div>
+                    <div className="col-span-12 sm:col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveEditItem(idx)}
+                        disabled={(editForm.items || []).length <= 1}
+                        className="p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 cursor-pointer"
+                        title="Remove Item"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-emerald-200">
+                <span className="text-[11px] font-bold text-emerald-900 uppercase">Grand Total Amount:</span>
+                <span className="text-base font-black font-mono text-emerald-950">{formatCurrency(editItemsGrandTotal)}</span>
               </div>
             </div>
 
@@ -994,9 +1222,8 @@ export const AdminEnquiriesPage = () => {
                 <span>{editForm.replyMessage.trim() ? 'Save & Send Reply' : 'Save Changes'}</span>
               </Button>
             </div>
-          </form>
-        </div>
-      )}
+        </form>
+      </Modal>
     </div>
   );
 };

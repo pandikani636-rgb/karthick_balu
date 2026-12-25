@@ -72,6 +72,11 @@ const purchaseRecordSchema = new mongoose.Schema(
       trim: true,
       index: true,
     },
+    supplierProducts: {
+      type: [String],
+      default: [],
+      index: true,
+    },
     supplierPhone: {
       type: String,
       trim: true,

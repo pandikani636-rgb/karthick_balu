@@ -144,7 +144,8 @@ export const AdminMotorsPage = () => {
     try {
       const res = await api.get('/pdf-catalog/admin').catch(() => api.get('/pdf-catalog'));
       const list = res?.data?.data || res?.data?.catalogs || [];
-      const arr = Array.isArray(list) ? list : [];
+      // Exclude Admin-Only private PDFs here so they appear exclusively in Manual Quotation Creation
+      const arr = (Array.isArray(list) ? list : []).filter((c) => !c.isAdminOnly);
       setAllCatalogs(arr);
       const motors = arr.filter(isMotorCatalog);
       const defaultList = motors.length > 0 ? motors : arr;

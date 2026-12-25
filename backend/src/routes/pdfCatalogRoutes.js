@@ -3,6 +3,7 @@ import {
   uploadPdfCatalog,
   getPublicPdfCatalog,
   getAdminPdfCatalogs,
+  getAdminPdfCatalogById,
   deletePdfCatalog,
   reprocessPdfCatalog,
   getPdfProductByPartNumber,
@@ -16,7 +17,7 @@ import {
   attachPdfCatalogFile,
 } from '../controllers/pdfCatalogController.js';
 import { upload } from '../middleware/upload.js';
-import { authenticate, authorize } from '../middleware/auth.js';
+import { authenticate, authorize, optionalAuthenticate } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 const router = express.Router();
@@ -27,8 +28,8 @@ router.get('/', getPublicPdfCatalog);
 // Public route to view a specific PDF catalog product by part number
 router.get('/product/:partNumber', getPdfProductByPartNumber);
 
-// Reliable binary PDF streaming endpoint for both public and admin catalog viewers
-router.get('/:id/file', streamPdfCatalogFile);
+// Reliable binary PDF streaming endpoint (enforces strict admin-only RBAC for private PDFs)
+router.get('/:id/file', optionalAuthenticate, streamPdfCatalogFile);
 
 // Admin PDF Catalog Management - accepts single or multiple PDF files
 router.post('/upload', authenticate, authorize(ROLES.ADMIN), upload.any(), uploadPdfCatalog);
@@ -40,6 +41,7 @@ router.patch('/admin/toggle-active/:id', authenticate, authorize(ROLES.ADMIN), t
 router.patch('/admin/toggle-admin-only/:id', authenticate, authorize(ROLES.ADMIN), togglePdfCatalogAdminOnly);
 router.patch('/admin/update-discount/:id', authenticate, authorize(ROLES.ADMIN), updateCatalogDiscount);
 router.patch('/admin/:id', authenticate, authorize(ROLES.ADMIN), updatePdfCatalogDetails);
+router.get('/admin/:id', authenticate, authorize(ROLES.ADMIN), getAdminPdfCatalogById);
 router.get('/admin', authenticate, authorize(ROLES.ADMIN), getAdminPdfCatalogs);
 router.delete('/admin/:id', authenticate, authorize(ROLES.ADMIN), deletePdfCatalog);
 

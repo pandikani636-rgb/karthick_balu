@@ -9,6 +9,8 @@ import { processUploadedFile } from '../middleware/upload.js';
 import { cloudinary, isCloudinaryConfigured } from '../config/cloudinary.js';
 import { notifyAdmins } from '../services/notificationService.js';
 import { parseAnyPdfCatalog } from '../services/catalogParserService.js';
+import { isAuthorizedAdminEmail } from '../config/ensureAdmin.js';
+import { ROLES } from '../config/constants.js';
 
 // Global polyfills for pdf-parse / pdfjs-dist in Node.js
 if (!globalThis.DOMMatrix) {
@@ -1882,6 +1884,28 @@ export const getAdminPdfCatalogs = async (req, res, next) => {
   }
 };
 
+export const getAdminPdfCatalogById = async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid PDF catalog ID.' });
+    }
+    const catalog = await PdfCatalog.findById(req.params.id).lean();
+    if (!catalog) {
+      return res.status(404).json({ success: false, message: 'PDF catalog not found.' });
+    }
+    res.json({
+      success: true,
+      data: {
+        ...catalog,
+        streamUrl: getCatalogStreamUrl(catalog._id),
+        hasPdfFile: Boolean(catalog.fileUrl || catalog.gridfsFileId),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const deletePdfCatalog = async (req, res, next) => {
   try {
     const catalog = await PdfCatalog.findById(req.params.id);
@@ -2116,10 +2140,25 @@ export const streamPdfCatalogFile = async (req, res, next) => {
     }
 
     const catalog = await PdfCatalog.findById(req.params.id).select(
-      'title fileName fileUrl gridfsFileId updatedAt'
+      'title fileName fileUrl gridfsFileId updatedAt isAdminOnly'
     );
     if (!catalog) {
       return res.status(404).json({ success: false, message: 'PDF catalog not found.' });
+    }
+
+    // Strict RBAC guard for Admin-Only / Private PDFs
+    if (catalog.isAdminOnly) {
+      const isAuthorizedAdmin =
+        req.user &&
+        req.user.role === ROLES.ADMIN &&
+        isAuthorizedAdminEmail(req.user.email);
+      if (!isAuthorizedAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: 'Forbidden. This private PDF catalogue is restricted to administrators only.',
+        });
+      }
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
     }
 
     const safeFileName = (catalog.fileName || 'catalog.pdf').replace(/["\r\n]/g, '');

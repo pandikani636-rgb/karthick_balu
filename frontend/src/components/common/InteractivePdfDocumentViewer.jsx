@@ -184,9 +184,16 @@ export const InteractivePdfDocumentViewer = ({
       let serverMessage = '';
       let saw404 = false;
 
+      const authToken = typeof window !== 'undefined' ? localStorage.getItem('bizzolution_token') : null;
+      const fetchHeaders = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+
       for (const url of [...new Set(candidates.filter(Boolean))]) {
         try {
-          const res = await fetch(url, { cache: 'no-cache' });
+          const isApiStream = url.includes('/api/v1/pdf-catalog/');
+          const res = await fetch(url, {
+            cache: 'no-cache',
+            headers: isApiStream ? fetchHeaders : {},
+          });
           if (res.ok) {
             const buf = await res.arrayBuffer();
             if (buf && buf.byteLength > 100) {
